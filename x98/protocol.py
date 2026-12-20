@@ -307,21 +307,64 @@ def screen_pixels(rgb, w, h):
     return out
 
 
-def screen_announce(slot, length, w, h):
-    buf = packet(SCREEN_ANNOUNCE, [slot, 1, 0, length & 0xFF, (length >> 8) & 0xFF, 0])
-    buf[8:12] = bytes([0, 0, w & 0xFF, h & 0xFF])
-    buf[12:16] = bytes([0, 0, w >> 8, h >> 8])
-    buf[16], buf[17], buf[18] = (length >> 16) & 0xFF, (length >> 24) & 0xFF, 0
+def screen_announce(frame, length, w, h, count=1, delay=0, box=None, layer=0):
+    """[A5, frame, frame count, delay ms, len lo, len hi, 0, ck] + box (left, top, right, bottom; right/bottom
+    exclusive) low bytes at 8..11, high bytes at 12..15, length bytes 2-3 at 16-17, layer at 18. A still picture is
+    frame = its slot, count 1, delay 0; an animation is announced once with frame 0, its count and delay, the
+    length of one frame and layer 0 (the vendor's gifLayer, never changed by its UI)."""
+    left, top, right, bottom = box or (0, 0, w, h)
+    buf = packet(SCREEN_ANNOUNCE, [frame, count, delay, length & 0xFF, (length >> 8) & 0xFF, 0])
+    buf[8:12] = bytes([left & 0xFF, top & 0xFF, right & 0xFF, bottom & 0xFF])
+    buf[12:16] = bytes([left >> 8, top >> 8, right >> 8, bottom >> 8])
+    buf[16], buf[17], buf[18] = (length >> 16) & 0xFF, (length >> 24) & 0xFF, layer
     return buf
 
 
-def screen_pages(slot, data):
+def screen_pages(frame, data, count=1, delay=0):
     out = []
     for page in range((len(data) + 55) // 56):
         chunk = data[page * 56:page * 56 + 56]
-        buf = packet(SCREEN_PAGE, [slot, 1, 0, page & 0xFF, page >> 8, len(chunk)])
+        buf = packet(SCREEN_PAGE, [frame, count, delay, page & 0xFF, page >> 8, len(chunk)])
         buf[8:8 + len(chunk)] = chunk
         out.append(buf)
+    return out
+
+
+SET_SCREEN_LANG = 0x27        # [27, 1]: the vendor's "Chinese/English switch" button (revision 2934 only)
+GIF_MEMORY = 7 * 1024 * 1024  # the vendor's default screen flash for boards without a memorySize (the X98 PRO)
+
+
+def gif_max_frames(w, h):
+    """The vendor's limit: frames of 4 KiB-rounded size that fit after 4 KiB reserved, minus the 5 still slots."""
+    per = ((w * h * 2) // 4096 + 1) * 4096
+    return min(255, (GIF_MEMORY - 4096) // per - 5)
+
+
+def gif_box(frames, w, h):
+    """Union of the non-black pixels' bounding boxes over all frames (rgb bytes, row major), as the vendor crops."""
+    left, top, right, bottom = w, h, 0, 0
+    for rgb in frames:
+        for y in range(h):
+            row = rgb[y * w * 3:(y + 1) * w * 3]
+            if not any(row):
+                continue
+            xs = [x for x in range(w) if row[x * 3] or row[x * 3 + 1] or row[x * 3 + 2]]
+            left, right = min(left, xs[0]), max(right, xs[-1] + 1)
+            top, bottom = min(top, y), max(bottom, y + 1)
+    return (0, 0, w, h) if right <= left else (left, top, right, bottom)
+
+
+def screen_pixels_box(rgb, w, box):
+    """The pixels inside box, column major, RGB565 high byte first."""
+    left, top, right, bottom = box
+    out = bytearray((right - left) * (bottom - top) * 2)
+    o = 0
+    for x in range(left, right):
+        for y in range(top, bottom):
+            i = (y * w + x) * 3
+            v = ((rgb[i] >> 3) << 11) | ((rgb[i + 1] >> 2) << 5) | (rgb[i + 2] >> 3)
+            out[o], out[o + 1] = v >> 8, v & 0xFF
+            o += 2
     return out
 
 

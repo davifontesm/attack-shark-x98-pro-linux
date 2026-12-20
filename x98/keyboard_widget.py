@@ -19,7 +19,7 @@ from .layout import KEYS, KNOB_CENTER, KNOB_R, LED_LETTER_X, LED_X, LED_Y, PHOTO
 PHOTO = os.path.join(os.path.dirname(__file__), "keyboard.png")
 LED_TIPS = {"N": "Num Lock", "C": "Caps Lock", "W": "Win travada (Modo jogo)", "B": "Bateria"}
 U = 3.2                       # picture pixels per old layout unit: scales text and strokes
-KNOB_UP, KNOB_DOWN = 102, 108
+KNOB_UP, KNOB_DOWN, KNOB_PRESS = 102, 108, 120
 
 
 def lock_states():
@@ -128,7 +128,10 @@ class KeyboardView(Gtk.DrawingArea):
 
     def _knob_at(self, x, y):
         cx, cy = KNOB_CENTER
-        if math.hypot(x - cx, y - cy) <= KNOB_R + 6:
+        d = math.hypot(x - cx, y - cy)
+        if d <= KNOB_R * 0.45:
+            return KNOB_PRESS
+        if d <= KNOB_R + 6:
             return KNOB_UP if x >= cx else KNOB_DOWN
         return None
 
@@ -151,7 +154,8 @@ class KeyboardView(Gtk.DrawingArea):
             return True
         k = self._knob_at(x, y)
         if k is not None:
-            tip.set_text(tr("Botão giratório: clique no lado direito ou esquerdo para mudar o que cada giro faz.")
+            tip.set_text(tr("Botão giratório: clique no lado direito ou esquerdo para mudar o que cada giro faz, "
+                            "ou no meio para mudar o que o aperto faz.")
                          if self.knob else tr("Botão giratório: volume (fixo nesta revisão)."))
             return True
         return False
@@ -264,6 +268,16 @@ class KeyboardView(Gtk.DrawingArea):
             if mark:
                 cr.set_source_rgb(1, 1, 1)
                 self._text(cr, mark, 11, cx + sign * (KNOB_R + 26), cy, bold=True)
+        sel, hov, mark = KNOB_PRESS in self.selected, KNOB_PRESS == self._hover, self.marked.get(KNOB_PRESS)
+        if sel or hov or mark:
+            cr.new_path()
+            cr.arc(cx, cy, KNOB_R * 0.45, 0, 2 * math.pi)
+            cr.set_line_width(5)
+            cr.set_source_rgba(1.0, 0.42, 0.10, 1.0 if sel else 0.75 if mark else 0.45)
+            cr.stroke()
+            if mark:
+                cr.set_source_rgb(1, 1, 1)
+                self._text(cr, mark, 11, cx, cy + KNOB_R + 18, bold=True)
 
     def _draw_leds(self, cr):
         """Indicator LEDs, drawn a bit larger than the real ones so they read at window size. Off by default:

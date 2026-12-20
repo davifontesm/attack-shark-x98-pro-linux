@@ -33,7 +33,7 @@ supports the X98 PRO: try it too.
   * a keyboard function (Fn, lock the Win key, light on/off, show the battery…);
   * a macro (repeat, toggle or hold), or nothing at all.
 * **Knob:** on the revisions where it can be changed, click its right or left side on the picture to choose what each
-  turn does (volume up/down by default).
+  turn does (volume up/down by default), or its middle for what pressing it does (mute by default).
 * **Macros:** record key sequences with their real timing, add mouse clicks (any button) and pointer moves, and put
   them on a key.
 * **Lighting:** the 18 built-in effects with brightness, speed and direction, **any colour** or rainbow, and a
@@ -43,7 +43,8 @@ supports the X98 PRO: try it too.
     on with the switch above the picture.
 * **Screen:** the picture shows the keyboard's screen live (date, time, battery, connection and profile). The **Screen**
   page sets the keyboard's clock (automatically when the cable is plugged in, like the official app) and sends your
-  own pictures to its 5 picture slots (240 × 135, cable only).
+  own pictures to its 5 picture slots (240 × 135, cable only) and an **animated GIF** (2 to 106 frames, cable only).
+  On revision 2934 it also has the official app's **screen language** switch (English/Chinese).
 * **Indicator LEDs** on the picture: Num Lock and Caps Lock follow the computer's real state, W lights when game mode
   locks the Win key, and the battery LED lights while charging or when the battery is low.
 * **Settings:** debounce, light-off and deep-sleep times, **game mode** (disables the Win key in the keyboard itself),
@@ -67,12 +68,14 @@ write to anything it does not know.
 | Device ID | USB ID (cable) | Command set | Knob can be changed | Pictures on the screen |
 |---|---|---|---|---|
 | 1996 | `3151:4015` | yc500 | no (volume) | yes |
-| 2934 | `3151:5002` | gen2 | yes | yes |
-| 4109 | `3151:5056` | gen2 | yes | experimental (see below) |
+| 2934 | `3151:5002` | gen2 | yes (turn and press) | yes |
+| 4109 | `3151:5056` | gen2 | yes (turn and press) | experimental (see below) |
 
-On 4109 the key positions are not in the vendor's layout, so the app finds each key by its factory function (as
-sharkfin does) and remembers where it found it. A key that was already remapped before the first connection cannot be
-found until a factory reset.
+The three revisions wire about 20 keys (F1–F12, Del, Win, Alt and some numpad keys) and the knob to different
+positions. The app knows each revision's wiring, taken from the official web app's factory key maps.
+
+What the official app offers for this keyboard's screen is the clock, pictures, animations and (2934) the language
+switch, and all of those are here. It has weather and PC-stats commands too, but does not offer them for the X98 PRO.
 
 Pictures on 4109 are **experimental**. Its vendor record declares the same screen as the other two (240 × 135,
 RGB565, 5 slots) and the official website sends pictures to every board the same way, but nobody has read this

@@ -13,7 +13,7 @@ from . import keycodes as KC
 from . import protocol as P
 from .hid import NoPermission, Hidraw, candidates
 from .i18n import tr
-from .layout import DEFAULT_ENTRY, DEVICES, KEYS, KNOB_DEFAULT, SCREEN_SIZE
+from .layout import BOARD_SLOTS, DEFAULT_ENTRY, DEVICES, KEYS, KNOB_BOARD, KNOB_DEFAULT, SCREEN_SIZE
 
 NOT_FOUND, NO_PERMISSION, CONNECTED, ASLEEP, UNSUPPORTED = (
     "not_found", "no_permission", "connected", "asleep", "unsupported")
@@ -179,6 +179,12 @@ class Worker(threading.Thread):
     def upload_screen(self, slot, rgb):
         self.jobs.put(("screen", int(slot), bytes(rgb)))
 
+    def upload_gif(self, frames, delay_ms):
+        self.jobs.put(("gif", [bytes(f) for f in frames], int(delay_ms)))
+
+    def switch_screen_language(self):
+        self.jobs.put(("screen_lang",))
+
     def factory_reset(self):
         self.jobs.put(("reset",))
 
@@ -255,7 +261,8 @@ class Worker(threading.Thread):
         self._last_poll = 0.0
         info = {"device_id": self.dev_id, "device": self.spec["name"], "family": self.spec["family"],
                 "kind": self.kind, "draw": bool(self.spec["draw"]) and self.kind == "cable",
-                "draw_experimental": self.spec["draw"] == "experimental", "knob": self.spec["knob"]}
+                "draw_experimental": self.spec["draw"] == "experimental", "knob": self.spec["knob"],
+                "screen_lang": bool(self.spec.get("screen_lang"))}
         self.on_info(info)
         if self.kind == "cable" and self.sync_clock:
             try:
@@ -357,9 +364,10 @@ class Worker(threading.Thread):
         if self.spec["infer_slots"]:
             self.slot_map = self._infer_slots(base)
         else:
-            self.slot_map = {k[2]: k[2] for k in KEYS}
+            moved = BOARD_SLOTS.get(self.dev_id, {})
+            self.slot_map = {k[2]: moved.get(k[2], k[2]) for k in KEYS}
             if self.spec["knob"]:
-                self.slot_map.update({s: s for s in KNOB_DEFAULT})
+                self.slot_map.update(KNOB_BOARD[self.dev_id])
         self.entries = [{}, {}]
         for ls, bs in self.slot_map.items():
             self.entries[0][ls] = tuple(base[bs * 4:bs * 4 + 4])
@@ -616,18 +624,38 @@ class Worker(threading.Thread):
         self._gap(SETTING_GAP)
         self.link.send(P.clock_packet(datetime.datetime.now()))
 
-    def _screen(self, slot, rgb):
+    def _screen_checks(self):
         if self.kind != "cable":
             raise P.Unsupported(tr("Para mandar imagens para a tela, conecte o teclado pelo cabo USB."))
         if not self.spec["draw"]:
             raise P.Unsupported(tr("Mandar imagens para a tela desta versão do X98 PRO ainda não foi confirmado."))
+        return self.spec["draw"] == "experimental"
+
+    def _screen(self, slot, rgb):
+        experimental = self._screen_checks()
         w, h = SCREEN_SIZE
         data = P.screen_pixels(rgb, w, h)
-        experimental = self.spec["draw"] == "experimental"
         if (self.family == "yc500" or experimental) and len(data) > 0xFFFF:
             raise P.Unsupported("image too large")      # these read the length as a u16
+        self._send_frames(P.screen_announce(slot, len(data), w, h), [P.screen_pages(slot, data)], experimental)
+
+    def _gif(self, frames, delay):
+        """An animation the way the vendor's site sends one: one announce (frame 0, count, delay, one frame's length,
+        the union box of the non-black pixels, layer 0), then every frame's pages with its own frame number."""
+        experimental = self._screen_checks()
+        w, h = SCREEN_SIZE
+        n = len(frames)
+        if not 2 <= n <= P.gif_max_frames(w, h):
+            raise P.Unsupported(tr("A animação precisa ter de 2 a {} quadros.").format(P.gif_max_frames(w, h)))
+        delay = max(1, min(255, int(delay)))
+        box = P.gif_box(frames, w, h)
+        datas = [P.screen_pixels_box(f, w, box) for f in frames]
+        announce = P.screen_announce(0, len(datas[0]), w, h, count=n, delay=delay, box=box, layer=0)
+        self._send_frames(announce, [P.screen_pages(i, d, count=n, delay=delay) for i, d in enumerate(datas)],
+                          experimental)
+
+    def _send_frames(self, announce, frames_pages, experimental):
         self._gap(SETTING_GAP)
-        announce = P.screen_announce(slot, len(data), w, h)
         ready = False
         for _ in range(10):                 # pages go out only if the keyboard says it is ready for them
             try:
@@ -642,9 +670,10 @@ class Worker(threading.Thread):
                                    "foi enviado."))
         time.sleep(0.1)
         gap = 0.015 if experimental else 0.005     # display chips drop pages while busy: more room when unproven
-        for pkt in P.screen_pages(slot, data):
-            self.link.send(pkt)
-            time.sleep(gap)
+        for pages in frames_pages:
+            for pkt in pages:
+                self.link.send(pkt)
+                time.sleep(gap)
         time.sleep(FLASH_SETTLE)
         self._last_write = (time.monotonic(), SETTING_GAP)
 
@@ -692,6 +721,15 @@ class Worker(threading.Thread):
                 elif job[0] == "screen":
                     self._screen(job[1], job[2])
                     self.on_write_result(True, tr("Imagem enviada para a tela"))
+                elif job[0] == "gif":
+                    self._gif(job[1], job[2])
+                    self.on_write_result(True, tr("Animação enviada para a tela"))
+                elif job[0] == "screen_lang":
+                    if not self.spec.get("screen_lang"):
+                        raise P.Unsupported(tr("Esta revisão não tem troca de idioma da tela."))
+                    self._gap(SETTING_GAP)
+                    self.link.send(P.packet(P.SET_SCREEN_LANG, [1]))
+                    self.on_write_result(True, tr("Idioma da tela trocado"))
                 elif job[0] == "export":
                     self._export(job[1])
                     self.on_write_result(True, tr("Backup do teclado salvo"))

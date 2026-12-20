@@ -111,10 +111,27 @@ KEYS = [
 # Factory entry of each slot: [type, a, b, c] (type 0 = keyboard usage, 3 = consumer, 10 = special; Fn = [10, 1, 0, 0]).
 DEFAULT_ENTRY = {0: [0, 0, 41, 0], 1: [0, 0, 53, 0], 2: [0, 0, 43, 0], 3: [0, 0, 57, 0], 4: [0, 0, 225, 0], 5: [0, 0, 224, 0], 7: [0, 0, 30, 0], 8: [0, 0, 20, 0], 9: [0, 0, 4, 0], 12: [0, 0, 58, 0], 13: [0, 0, 31, 0], 14: [0, 0, 26, 0], 15: [0, 0, 22, 0], 16: [0, 0, 29, 0], 17: [0, 0, 227, 0], 18: [0, 0, 59, 0], 19: [0, 0, 32, 0], 20: [0, 0, 8, 0], 21: [0, 0, 7, 0], 22: [0, 0, 27, 0], 23: [0, 0, 226, 0], 24: [0, 0, 60, 0], 25: [0, 0, 33, 0], 26: [0, 0, 21, 0], 27: [0, 0, 9, 0], 28: [0, 0, 6, 0], 30: [0, 0, 61, 0], 31: [0, 0, 34, 0], 32: [0, 0, 23, 0], 33: [0, 0, 10, 0], 34: [0, 0, 25, 0], 36: [0, 0, 62, 0], 37: [0, 0, 35, 0], 38: [0, 0, 28, 0], 39: [0, 0, 11, 0], 40: [0, 0, 5, 0], 41: [0, 0, 44, 0], 42: [0, 0, 63, 0], 43: [0, 0, 36, 0], 44: [0, 0, 24, 0], 45: [0, 0, 13, 0], 46: [0, 0, 17, 0], 48: [0, 0, 64, 0], 49: [0, 0, 37, 0], 50: [0, 0, 12, 0], 51: [0, 0, 14, 0], 52: [0, 0, 16, 0], 54: [0, 0, 65, 0], 55: [0, 0, 38, 0], 56: [0, 0, 18, 0], 57: [0, 0, 15, 0], 58: [0, 0, 54, 0], 59: [0, 0, 230, 0], 60: [0, 0, 66, 0], 61: [0, 0, 39, 0], 62: [0, 0, 19, 0], 63: [0, 0, 51, 0], 64: [0, 0, 55, 0], 65: [10, 1, 0, 0], 66: [0, 0, 67, 0], 67: [0, 0, 45, 0], 68: [0, 0, 47, 0], 69: [0, 0, 52, 0], 70: [0, 0, 56, 0], 71: [0, 0, 228, 0], 72: [0, 0, 68, 0], 73: [0, 0, 46, 0], 74: [0, 0, 48, 0], 76: [0, 0, 229, 0], 77: [0, 0, 80, 0], 78: [0, 0, 69, 0], 79: [0, 0, 42, 0], 80: [0, 0, 49, 0], 81: [0, 0, 40, 0], 82: [0, 0, 82, 0], 83: [0, 0, 81, 0], 84: [0, 0, 76, 0], 85: [0, 0, 74, 0], 86: [0, 0, 75, 0], 87: [0, 0, 78, 0], 89: [0, 0, 79, 0], 91: [0, 0, 83, 0], 92: [0, 0, 95, 0], 93: [0, 0, 92, 0], 94: [0, 0, 89, 0], 97: [0, 0, 84, 0], 98: [0, 0, 96, 0], 99: [0, 0, 93, 0], 100: [0, 0, 90, 0], 101: [0, 0, 98, 0], 103: [0, 0, 85, 0], 104: [0, 0, 97, 0], 105: [0, 0, 94, 0], 106: [0, 0, 91, 0], 107: [0, 0, 99, 0], 109: [0, 0, 86, 0], 111: [0, 0, 87, 0], 113: [0, 0, 88, 0]}
 
-# The knob. Turning it sends the entries in these slots (revisions 1996 and 2934); pressing it mutes (fixed).
-KNOB_SLOTS = {"up": 102, "down": 108}
-KNOB_DEFAULT = {102: [3, 0, 233, 0], 108: [3, 0, 234, 0]}
-KNOB_NAMES = {102: "Botão giratório: girar para a direita", 108: "Botão giratório: girar para a esquerda"}
+# The slots above are the app's own ("logical") numbering, which is revision 1996's wiring. The other revisions wire
+# some keys to other slots: BOARD_SLOTS maps logical -> board slot where they differ. From each revision's factory
+# key map in the vendor's web driver (defaultMatrix of Yc3121_sg9012_3m_soc, Yc3123_sg_sg9012_3m_1k,
+# Ry6602_sg_9012_3m_1k).
+BOARD_SLOTS = {
+    1996: {},
+    2934: {12: 6, 17: 11, 18: 12, 23: 17, 24: 18, 30: 24, 36: 30, 42: 36, 48: 42, 54: 48, 60: 54, 66: 60, 72: 66, 78: 72, 84: 78, 101: 95, 107: 101, 109: 84, 111: 90, 113: 107},
+    4109: {12: 6, 17: 11, 18: 12, 23: 17, 24: 18, 30: 24, 36: 30, 42: 36, 48: 42, 54: 48, 60: 54, 66: 60, 72: 66, 78: 72, 101: 95, 107: 101, 109: 96, 111: 102, 113: 107},
+}
+
+# The knob, as logical slots: turn right, turn left, press. KNOB_BOARD maps them to each revision's board slots (same
+# source). The vendor offers knob settings on 2934 and 4109 only.
+KNOB_SLOTS = {"up": 102, "down": 108, "press": 120}
+KNOB_DEFAULT = {102: [3, 0, 233, 0], 108: [3, 0, 234, 0], 120: [3, 0, 226, 0]}
+KNOB_NAMES = {102: "Botão giratório: girar para a direita", 108: "Botão giratório: girar para a esquerda",
+              120: "Botão giratório: apertar"}
+KNOB_BOARD = {
+    1996: {102: 102, 108: 108},
+    2934: {102: 109, 108: 108, 120: 102},
+    4109: {102: 115, 108: 114, 120: 116},
+}
 
 # Picture geometry (pixels of keyboard.png)
 PHOTO_SIZE = (1902, 671)
@@ -156,8 +173,9 @@ BRIGHTNESS_MAX = SPEED_MAX = 4
 # vendor's web uploader sends the same packets, but no firmware image of this lineage was read.
 DEVICES = {
     1996: dict(pid=0x4015, family="yc500", draw=True, knob=False, infer_slots=False, name="X98 PRO (1996)"),
-    2934: dict(pid=0x5002, family="gen2", draw=True, knob=True, infer_slots=False, name="X98 PRO (2934)"),
-    4109: dict(pid=0x5056, family="gen2", draw="experimental", knob=True, infer_slots=True, name="X98 PRO (4109)"),
+    2934: dict(pid=0x5002, family="gen2", draw=True, knob=True, infer_slots=False, name="X98 PRO (2934)",
+               screen_lang=True),                 # the vendor offers the screen language switch on 2934 only
+    4109: dict(pid=0x5056, family="gen2", draw="experimental", knob=True, infer_slots=False, name="X98 PRO (4109)"),
 }
 VID = 0x3151
 DEFAULT_MODE, DEFAULT_BRIGHTNESS, DEFAULT_SPEED = 4, 4, 2

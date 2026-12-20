@@ -15,7 +15,7 @@ from . import profiles as prof  # noqa: E402
 from .device import ASLEEP, CONNECTED, NO_PERMISSION, NOT_FOUND, UNSUPPORTED, Worker  # noqa: E402
 from .i18n import LANGS, get_setting, set_language, set_setting, tr  # noqa: E402
 from .keyboard_widget import KeyboardView, lock_states  # noqa: E402
-from . import effects, protocol  # noqa: E402
+from . import effects, pictures, protocol  # noqa: E402
 from .layout import BRIGHTNESS_MAX, KEYS, KNOB_DEFAULT, KNOB_NAMES, LIGHT_MODES, SCREEN_SIZE, SCREEN_SLOTS, SPEED_MAX  # noqa: E402
 from .model import (MOUSE_MOVE, BY_INDEX, DEFAULT, FACTORY, FN_LOCKED, LAYER_FN, LAYER_NORMAL, Action, Config, Macro,  # noqa: E402
                     MacroEvent)
@@ -912,6 +912,13 @@ class Window(Adw.ApplicationWindow):
         now_row.add_suffix(nb)
         g.add(now_row)
         self._clock_btn = nb
+        self.lang_row = Adw.ActionRow(title=tr("Idioma da tela"),
+                                      subtitle=tr("Alterna entre inglês e chinês, como o botão do site oficial"))
+        lb = Gtk.Button(label=tr("Trocar"), valign=Gtk.Align.CENTER)
+        lb.connect("clicked", lambda *_: self.worker.switch_screen_language())
+        self.lang_row.add_suffix(lb)
+        self.lang_row.set_visible(False)
+        g.add(self.lang_row)
 
         w, h = SCREEN_SIZE
         self.pic_group = Adw.PreferencesGroup(
@@ -934,14 +941,30 @@ class Window(Adw.ApplicationWindow):
             r.thumb = thumb
             self.pic_group.add(r)
             self.pic_rows.append(r)
+        self.gif_group = Adw.PreferencesGroup(
+            title=tr("Animação (GIF)"),
+            description=tr("Um GIF de 2 a {} quadros, recortado no centro como as imagens. O teclado guarda uma "
+                           "animação; as teclas do próprio teclado escolhem o que a tela mostra. Só pelo cabo USB.")
+            .format(protocol.gif_max_frames(w, h)))
+        self.gif_row = Adw.ActionRow(title=tr("Animação"))
+        self.gif_thumb = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True)
+        self.gif_thumb.set_size_request(96, 54)
+        self.gif_thumb.add_css_class("x98-thumb")
+        if os.path.exists(self._pic_path("gif")):
+            self.gif_thumb.set_filename(self._pic_path("gif"))
+        self.gif_row.add_prefix(self.gif_thumb)
+        gb = Gtk.Button(label=tr("Escolher GIF…"), valign=Gtk.Align.CENTER)
+        gb.connect("clicked", self._choose_gif)
+        self.gif_row.add_suffix(gb)
+        self.gif_group.add(self.gif_row)
         self.pic_note = self._note("", "x98-warn")
-        self._lockable += [g, self.pic_group]
-        self._page("tela", tr("Tela"), "video-display-symbolic", [g, self.pic_group, self.pic_note])
+        self._lockable += [g, self.pic_group, self.gif_group]
+        self._page("tela", tr("Tela"), "video-display-symbolic", [g, self.pic_group, self.gif_group, self.pic_note])
 
     @staticmethod
     def _pic_path(slot):
         base = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "attack-shark-x98")
-        return os.path.join(base, f"screen-{slot + 1}.png")
+        return os.path.join(base, f"screen-{slot + 1 if isinstance(slot, int) else slot}.png")
 
     def _on_clock_auto(self, row, _p):
         set_setting("clock_on_connect", row.get_active())
@@ -951,6 +974,8 @@ class Window(Adw.ApplicationWindow):
         can = self.state == CONNECTED and bool(self.info.get("draw"))
         for r in self.pic_rows:
             r.set_sensitive(can)
+        self.gif_row.set_sensitive(can)
+        self.lang_row.set_visible(self.state == CONNECTED and bool(self.info.get("screen_lang")))
         self._clock_btn.set_sensitive(self.state == CONNECTED)
         if self.state != CONNECTED:
             txt = ""
@@ -992,24 +1017,60 @@ class Window(Adw.ApplicationWindow):
     @staticmethod
     def _fit_picture(path):
         """Scale and centre-crop to the screen size -> (RGB bytes row-major, pixbuf for the thumbnail)."""
-        from gi.repository import GdkPixbuf
-        w, h = SCREEN_SIZE
-        pb = GdkPixbuf.Pixbuf.new_from_file(path)
-        s = max(w / pb.get_width(), h / pb.get_height())
-        sw, sh = max(w, round(pb.get_width() * s)), max(h, round(pb.get_height() * s))
-        pb = pb.scale_simple(sw, sh, GdkPixbuf.InterpType.HYPER)
-        pb = pb.new_subpixbuf((sw - w) // 2, (sh - h) // 2, w, h).copy()
-        if pb.get_has_alpha():
-            flat = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, w, h)
-            flat.fill(0x000000FF)
-            pb.composite(flat, 0, 0, w, h, 0, 0, 1, 1, GdkPixbuf.InterpType.NEAREST, 255)
-            pb = flat
-        data, stride, n = pb.get_pixels(), pb.get_rowstride(), pb.get_n_channels()
-        rgb = bytearray()
-        for y in range(h):
-            row = data[y * stride:y * stride + w * n]
-            rgb += bytes(row) if n == 3 else bytes(b for i, b in enumerate(row) if i % n < 3)
-        return bytes(rgb), pb
+        return pictures.fit_file(path, *SCREEN_SIZE)
+
+    def _choose_gif(self, _b):
+        fd = Gtk.FileDialog(title=tr("Animação para a tela"))
+        flt = Gtk.FileFilter(name="GIF")
+        flt.add_pattern("*.gif")
+        flt.add_pattern("*.GIF")
+        flt.add_mime_type("image/gif")
+        store = Gio.ListStore.new(Gtk.FileFilter)
+        store.append(flt)
+        fd.set_filters(store)
+
+        def done(d, res):
+            try:
+                path = d.open_finish(res).get_path()
+                anim = pictures.read_animation(path, *SCREEN_SIZE, protocol.gif_max_frames(*SCREEN_SIZE))
+            except (GLib.Error, OSError, ValueError) as e:
+                self.toasts.add_toast(Adw.Toast(title=esc(tr("Não consegui abrir a imagem ({}).").format(e))))
+                return
+            if anim is None:
+                self.toasts.add_toast(Adw.Toast(title=tr("Esse arquivo não é um GIF animado; para uma imagem parada, "
+                                                         "use os espaços de imagem acima.")))
+                return
+            self._confirm_gif(*anim)
+        fd.open(self, None, done)
+
+    def _confirm_gif(self, frames, delay, first, total):
+        n = len(frames)
+        gap = 0.015 if self.info.get("draw_experimental") else 0.005
+        minutes = max(1, round(n * 1158 * (gap + 0.002) / 60))
+        body = tr("{} quadros, {} ms cada. A animação que estiver no teclado será substituída. Pode levar até uns {} "
+                  "min; não desconecte o cabo.").format(n, delay, minutes)
+        if total > n:
+            body += "\n\n" + tr("O GIF tem {} quadros; o teclado só tem espaço para os primeiros {}.").format(total, n)
+        if self.info.get("draw_experimental"):
+            body += "\n\n" + tr("Nesta revisão o envio é experimental.")
+        d = Adw.AlertDialog(heading=tr("Mandar a animação para a tela?"), body=body)
+        pic = Gtk.Picture.new_for_pixbuf(first)
+        pic.set_size_request(240, 135)
+        d.set_extra_child(pic)
+        d.add_response("cancel", tr("Cancelar"))
+        d.add_response("send", tr("Mandar"))
+        d.set_response_appearance("send", Adw.ResponseAppearance.SUGGESTED)
+
+        def done(dlg, res):
+            if dlg.choose_finish(res) != "send":
+                return
+            path = self._pic_path("gif")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            first.savev(path, "png", [], [])
+            self.gif_thumb.set_filename(path)
+            self.toasts.add_toast(Adw.Toast(title=tr("Mandando a animação para a tela…")))
+            self.worker.upload_gif(frames, delay)
+        d.choose(self, None, done)
 
     def _confirm_picture(self, slot, rgb, pb):
         body = tr("A imagem que estiver nesse espaço do teclado será substituída.")

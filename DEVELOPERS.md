@@ -21,8 +21,8 @@ this one.
 | id | name in the vendor table | family | key layout | knob | screen pictures |
 |---|---|---|---|---|---|
 | 1996 | `yc3121_sg9012_3m_soc` | yc500 | `Common98_SG9012` | volume, fixed | yes (u16 length) |
-| 2934 | `yc3123_sg_sg9012_3m_1k` | gen2 | `Common98_SG9012` | slots 102/108 | yes (u32 length) |
-| 4109 | `ry6602_sg_9012_3m_1k` | gen2 | `Common98_SG9012_V2` (no slot numbers) | slots 102/108 | experimental (u16 length) |
+| 2934 | `yc3123_sg_sg9012_3m_1k` | gen2 | `Common98_SG9012` | slots 109 right, 108 left, 102 press | yes (u32 length) |
+| 4109 | `ry6602_sg_9012_3m_1k` | gen2 | `Common98_SG9012_V2` | slots 115 right, 114 left, 116 press | experimental (u16 length) |
 
   An unknown ID is shown as "not recognised" and nothing is written.
 
@@ -82,8 +82,12 @@ transport refuses them (`protocol.FORBIDDEN`). Factory reset, clock and pictures
 
 ### 3.3 Keys
 
-* 128 slots × 4 bytes per layer, slot = column × 6 + row. The slot of each key and its factory entry come from
-  sharkfin's `Common98_SG9012` layout (in `x98/layout.py`, next to its rectangle on the picture).
+* 128 slots × 4 bytes per layer. The app numbers keys by revision 1996's slots (`KEYS`, `DEFAULT_ENTRY` in
+  `x98/layout.py`, from sharkfin's `Common98_SG9012`). The same picture does **not** mean the same wiring: in the
+  official web app's driver each revision has its own factory key map (`defaultMatrix`), and 2934 moves 20 keys
+  (F1–F12, Del, Win, Alt, numpad 0 . - + Enter) and 4109 moves 19. `BOARD_SLOTS` maps the app's slot to the board
+  slot per revision, and `KNOB_BOARD` does the same for the knob (logical 102 right, 108 left, 120 press). Every
+  read and write goes through that map (`Worker.slot_map`). The vendor offers knob settings on 2934 and 4109 only.
 * Entries (`keycodes.to_entry` / `from_entry`):
   * `[0, mod, usage, mod2]` key or shortcut (modifiers as usages `E0..E3`);
   * `[3, 0, lo, hi]` consumer usage (Vol+ `E9`, Vol− `EA`, mute `E2`, play `CD`…);
@@ -95,8 +99,8 @@ transport refuses them (`protocol.FORBIDDEN`). Factory reset, clock and pictures
   layer back. If a slot did not land (some yc500 firmware lacks single writes), or more than 10 slots changed, it
   sends the whole layer instead. Through the receiver, single writes only reach the active profile, which is the only
   one the app edits.
-* 4109 (`V2` layout) has no slot numbers. Like sharkfin, the app finds each key by its factory entry in the key map it
-  reads, and stores what it found (setting `slot_cache`), because the wiring never changes.
+* Inferring slots from the factory entries a board reports (as sharkfin does for layouts without slot numbers) is
+  still in `device.py` behind `infer_slots`, but no revision needs it now that the vendor's maps are known.
 
 ### 3.4 Macros
 
@@ -113,6 +117,21 @@ last non-empty page. On connect the app reads every macro a key uses and puts it
   length bytes 2–3 at 16–17; poll it until reply[1] == 1 (10 × 100 ms); then pages `[25, slot, 1, 0, page lo, page hi,
   len, ck]` + 56 bytes, 5 ms apart (1158 pages); then 2 s to settle. Still pictures only.
 * No page is sent unless the announce is answered with reply[1] == 1.
+* The announce fields, from the vendor driver: [1] frame, [2] frame count, [3] delay in ms, [4..5] and [16..17]
+  length, [8..15] box (left, top, right, bottom; right/bottom exclusive), [18] layer. A still picture is frame = its
+  slot, count 1, delay 0.
+* Animated GIF (cable only), as the vendor's site sends it: every frame is cropped to the union of the non-black
+  pixels' boxes over all frames; one announce with frame 0, the count, the delay (average, ms, ≤ 255), the length
+  of one frame, that box and layer 0; then each frame's pages with byte 1 = frame number, 2 = count, 3 = delay, the
+  page index restarting at 0. 2 frames minimum; the vendor's maximum for a 240 × 135 screen without a `memorySize`
+  is (7 MiB − 4 KiB) / 64 KiB − 5 = 106. GIFs are decoded with GdkPixbuf (`x98/pictures.py`, which counts frames by
+  walking the GIF blocks).
+* Screen language: `27 [1]`, offered by the vendor on 2934 only (`canSwitchLanguage`); its button always sends 1,
+  so it is a switch, not a setting.
+* Not offered by the vendor for any X98 PRO revision, so not here: weather (`2A`, three days of temperature and
+  condition, unit at byte 14; only the yc500 driver implements it) and PC stats (`22`: disk, memory, CPU use and
+  temperature, network). The "screen effect" and picture-index opcodes listed for older yc500 boards are not in the
+  X98 PRO drivers.
 * 4109 (`ry6602`) is **experimental here, refused by sharkfin**: no ry6602 firmware image has been read. What
   supports trying: its vendor record declares the same screen (240 × 135, mode 16, 5 layers); the vendor's web
   uploader builds these packets from the record for every board; and the frame this app sends satisfies every parser
@@ -180,7 +199,9 @@ This proves the app follows the documented protocol, not that the documentation 
 6. A macro on a key (one with a mouse click and a pointer move too); game mode; debounce; sleep; auto-detect.
    On 1996: Win lock, WASD swap and backlight off.
 7. Receiver: the battery percentage; let it sleep and wake it.
-8. Screen page (cable): send a picture to slot 1. On 4109 this is the experimental path: report whether it shows.
+8. Screen page (cable): send a picture to slot 1, then a GIF. On 4109 this is the experimental path: report whether
+   it shows. On 2934 press the language switch.
+   Remap F1 and the knob press, and check that they are the keys that change.
 9. Save a backup, change something, restore it.
 10. Factory reset (cable).
 
@@ -188,4 +209,7 @@ This proves the app follows the documented protocol, not that the documentation 
 
 * Protocol, device table, layouts and timing: [sharkfin](https://github.com/dniminenn/sharkfin), © JR Lanteigne,
   GPL-3.0-or-later.
+* Per-revision key and knob wiring, the animation and screen-language commands, and which screen features the
+  official app offers for the X98 PRO: read from the official web app's driver code (December 2026); only facts are
+  taken, no code.
 * Keyboard picture: AI-generated render made from a product photo.
