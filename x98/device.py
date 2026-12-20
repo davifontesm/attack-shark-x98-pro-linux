@@ -523,6 +523,8 @@ class Worker(threading.Thread):
 
     # ---- whole-keyboard backup (like sharkfin's): every profile's layers, used macros, lighting and settings
     def _export(self, path):
+        if self.kind != "cable":     # whether the receiver relays reads of the other profiles is not evidenced
+            raise P.Unsupported(tr("Para salvar um backup, conecte o teclado pelo cabo USB."))
         fam = P.FAMILY[self.family]
         layers, fns = [], []
         for p in range(3):
@@ -547,8 +549,11 @@ class Worker(threading.Thread):
             out["options"] = {k: o[k] for k in ("win_lock", "wasd", "led_off")} if o else None
         if out["light"]:
             out["light"]["rgb"] = list(out["light"]["rgb"])
-        with open(path, "w") as f:
-            json.dump(out, f, indent=1)
+        try:
+            with open(path, "w") as f:
+                json.dump(out, f, indent=1)
+        except OSError as e:                # a file problem, not the keyboard's
+            raise P.Unsupported(tr("Não consegui salvar o arquivo ({}).").format(e.strerror or e))
 
     def _apply_layer(self, profile, fn, target):
         """Make one layer of one profile equal `target` (512 raw bytes): changed slots one by one, checked;
@@ -578,16 +583,33 @@ class Worker(threading.Thread):
     def _import(self, data):
         if self.kind != "cable":
             raise P.Unsupported(tr("Para restaurar um backup, conecte o teclado pelo cabo USB."))
-        if data.get("app") != "attack-shark-x98-pro" or data.get("device_id") != self.dev_id:
+        if not isinstance(data, dict) or data.get("app") != "attack-shark-x98-pro":
+            raise P.Unsupported(tr("Arquivo de backup inválido"))
+        if data.get("device_id") != self.dev_id:
             raise P.Unsupported(tr("Este backup é de outro teclado ou de outra revisão ({}); nada foi gravado.")
                                 .format(data.get("device_id", "?")))
-        layers = [bytes.fromhex(x) for x in data["layers"]]
-        fns = [bytes.fromhex(x) for x in data["fn_layers"]]
-        if len(layers) != 3 or len(fns) != 3 or any(len(x) != 512 for x in layers + fns):
+        try:                                # everything is checked before anything is written
+            layers = [bytes.fromhex(x) for x in data["layers"]]
+            fns = [bytes.fromhex(x) for x in data["fn_layers"]]
+            macros = {int(k): bytes.fromhex(v) for k, v in dict(data.get("macros") or {}).items()}
+            li = data.get("light")
+            light = None
+            if li:
+                from .model import Light
+                light = Light(int(li["mode"]), int(li["brightness"]), int(li["speed"]), int(li["option"]),
+                              bool(li["rainbow"]), tuple(int(x) & 0xFF for x in li["rgb"][:3]))
+            debounce = max(1, min(10, int(data["debounce"]))) if data.get("debounce") else None
+            sleep = [int(x) for x in data["sleep"][:4]] if data.get("sleep") else None
+            auto_os = None if data.get("auto_os") is None else bool(data["auto_os"])
+            op = data.get("options")
+            options = {k: bool(op.get(k)) for k in ("win_lock", "wasd", "led_off")} if isinstance(op, dict) else None
+            active = int(data.get("active_profile", self.profile))
+        except (AttributeError, KeyError, TypeError, ValueError, IndexError):
             raise P.Unsupported(tr("Arquivo de backup inválido"))
-        for slot, hexblob in sorted(data.get("macros", {}).items(), key=lambda kv: int(kv[0])):
-            blob = bytes.fromhex(hexblob)
-            slot = int(slot)
+        if len(layers) != 3 or len(fns) != 3 or any(len(x) != 512 for x in layers + fns) or \
+                (sleep is not None and len(sleep) != 4) or (light is not None and len(light.rgb) != 3):
+            raise P.Unsupported(tr("Arquivo de backup inválido"))
+        for slot, blob in sorted(macros.items()):
             if not 0 <= slot < P.MACRO_SLOTS or len(blob) != P.MACRO_BYTES:
                 continue
             if bytes(self._read_macro(slot)) != blob:
@@ -599,25 +621,21 @@ class Worker(threading.Thread):
             written += self._apply_layer(p, False, layers[p])
             written += self._apply_layer(p, True, fns[p])
         fam = P.FAMILY[self.family]
-        active = int(data.get("active_profile", self.profile))
         if active != self.profile and 0 <= active < 3:
             self._gap(SETTING_GAP)
             self.link.send(P.packet(fam["set_profile"], [active]))
             self.profile = active
             time.sleep(0.3)
-        li = data.get("light")
-        if li:
-            from .model import Light
+        if light:
             self._gap(LIGHT_GAP)
-            self.link.send(P.led_packet(Light(int(li["mode"]), int(li["brightness"]), int(li["speed"]),
-                                              int(li["option"]), bool(li["rainbow"]), tuple(li["rgb"])), self.family))
-        if data.get("debounce"):
+            self.link.send(P.led_packet(light, self.family))
+        if debounce:
             self._gap(SETTING_GAP)
-            self.link.send(P.debounce_packet(self.family, max(1, min(10, int(data["debounce"])))))
-        if data.get("sleep"):
+            self.link.send(P.debounce_packet(self.family, debounce))
+        if sleep:
             self._gap(SETTING_GAP)
-            self.link.send(P.sleep_packet(self.family, data["sleep"]))
-        self._write_options(data.get("auto_os"), data.get("options"))
+            self.link.send(P.sleep_packet(self.family, sleep))
+        self._write_options(auto_os, options)
         return written
 
     def _clock(self):
@@ -749,4 +767,8 @@ class Worker(threading.Thread):
                 self._close()
                 self._set_state(NOT_FOUND)
                 self.on_write_result(False, tr("Falha ao falar com o teclado ({}). Tente de novo.").format(e.strerror or e))
+            except Exception as e:          # a bug must not stop the thread that talks to the keyboard
+                import traceback
+                traceback.print_exc()
+                self.on_write_result(False, tr("Erro inesperado: {}").format(e))
         self._close()

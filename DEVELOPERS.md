@@ -153,8 +153,9 @@ sets BT and 2.4G to the same values. Game mode is the Win key's slot set to zero
 ### 3.7 Backup
 
 A JSON file (`app: attack-shark-x98-pro`, `device_id`) with the raw 512-byte base and Fn layers of the 3 profiles,
-the raw blobs of the macros they use, lighting, debounce, sleep, auto-detect and (1996) options. Restoring refuses
-another revision's file and the receiver; it writes changed macros, then per layer the changed slots one by one
+the raw blobs of the macros they use, lighting, debounce, sleep, auto-detect and (1996) options. Saving and restoring
+need the cable (whether the receiver relays reads of the other profiles is not evidenced); restoring checks the whole
+file first and refuses another revision's file; it writes changed macros, then per layer the changed slots one by one
 (checked by reading back) or the whole layer when more than 10 changed, then the profile, lighting and settings. A
 yc500 whole-layer write carries 9 × 56 = 504 bytes, so slots 126–127 are never written that way.
 

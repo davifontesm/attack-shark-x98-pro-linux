@@ -51,7 +51,7 @@ supports the X98 PRO: try it too.
   **automatic Windows/macOS detection**, factory reset. On revision 1996 also the keyboard's own options: lock the Win
   key, swap WASD with the arrows, backlight off, and which mode (Windows/macOS) it is in.
 * **Keyboard backup:** save the keyboard's three profiles (normal and Fn keys), the macros they use, the lighting and
-  the settings to one file, and restore it later (only what differs is written; cable only). Per-key colours are not
+  the settings to one file, and restore it later (only what differs is written; both by cable only). Per-key colours are not
   included: the keyboard cannot report them.
 * **Profiles** saved on your computer, with import/export (JSON).
 

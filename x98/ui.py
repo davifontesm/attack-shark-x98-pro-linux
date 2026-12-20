@@ -16,8 +16,8 @@ from .device import ASLEEP, CONNECTED, NO_PERMISSION, NOT_FOUND, UNSUPPORTED, Wo
 from .i18n import LANGS, get_setting, set_language, set_setting, tr  # noqa: E402
 from .keyboard_widget import KeyboardView, lock_states  # noqa: E402
 from . import effects, pictures, protocol  # noqa: E402
-from .layout import BRIGHTNESS_MAX, KEYS, KNOB_DEFAULT, KNOB_NAMES, LIGHT_MODES, SCREEN_SIZE, SCREEN_SLOTS, SPEED_MAX  # noqa: E402
-from .model import (MOUSE_MOVE, BY_INDEX, DEFAULT, FACTORY, FN_LOCKED, LAYER_FN, LAYER_NORMAL, Action, Config, Macro,  # noqa: E402
+from .layout import BRIGHTNESS_MAX, KEYS, KNOB_NAMES, LIGHT_MODES, SCREEN_SIZE, SCREEN_SLOTS, SPEED_MAX  # noqa: E402
+from .model import (MOUSE_MOVE, BY_INDEX, DEFAULT, FACTORY, FN_LOCKED, LAYER_NORMAL, Action, Config, Macro,  # noqa: E402
                     MacroEvent)
 
 esc = GLib.markup_escape_text   # rows and toasts parse Pango markup; user text must be escaped
@@ -1148,7 +1148,7 @@ class Window(Adw.ApplicationWindow):
                                   description=tr("Os 3 perfis (teclas normais e Fn), os macros usados, a luz e os "
                                                  "ajustes, lidos do teclado num arquivo. As cores tecla a tecla não "
                                                  "entram: o teclado não deixa lê-las."))
-        exp = Adw.ActionRow(title=tr("Salvar backup…"), subtitle=tr("Pelo cabo ou pelo receptor"))
+        exp = Adw.ActionRow(title=tr("Salvar backup…"), subtitle=tr("Lê tudo do teclado (só pelo cabo)"))
         eb = Gtk.Button(label=tr("Salvar…"), valign=Gtk.Align.CENTER)
         eb.connect("clicked", self._export_backup)
         exp.add_suffix(eb)

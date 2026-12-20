@@ -1,5 +1,9 @@
 """English strings (the source strings in the code are Portuguese)."""
 EN = {
+    'Para salvar um backup, conecte o teclado pelo cabo USB.': 'To save a backup, connect the keyboard with the USB cable.',
+    'Não consegui salvar o arquivo ({}).': "Couldn't save the file ({}).",
+    'Erro inesperado: {}': 'Unexpected error: {}',
+    'Lê tudo do teclado (só pelo cabo)': 'Reads everything from the keyboard (cable only)',
     'A animação precisa ter de 2 a {} quadros.': 'The animation needs 2 to {} frames.',
     'Animação enviada para a tela': 'Animation sent to the screen',
     'Idioma da tela trocado': 'Screen language switched',
@@ -41,7 +45,6 @@ EN = {
     'Backup do teclado': 'Keyboard backup',
     'Os 3 perfis (teclas normais e Fn), os macros usados, a luz e os ajustes, lidos do teclado num arquivo. As cores tecla a tecla não entram: o teclado não deixa lê-las.': "The 3 profiles (normal and Fn keys), the macros they use, the lighting and the settings, read from the keyboard into one file. Per-key colours are not included: the keyboard can't report them.",
     'Salvar backup…': 'Save backup…',
-    'Pelo cabo ou pelo receptor': 'By cable or through the receiver',
     'Salvar…': 'Save…',
     'Restaurar backup…': 'Restore backup…',
     'Grava no teclado só o que for diferente (só pelo cabo)': 'Writes only what differs (cable only)',
