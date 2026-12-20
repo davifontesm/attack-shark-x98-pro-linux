@@ -34,7 +34,8 @@ supports the X98 PRO: try it too.
   * a macro (repeat, toggle or hold), or nothing at all.
 * **Knob:** on the revisions where it can be changed, click its right or left side on the picture to choose what each
   turn does (volume up/down by default).
-* **Macros:** record key sequences with their real timing and put them on a key.
+* **Macros:** record key sequences with their real timing, add mouse clicks (any button) and pointer moves, and put
+  them on a key.
 * **Lighting:** the 18 built-in effects with brightness, speed and direction, **any colour** or rainbow, and a
   **Custom** mode where you paint each key any colour.
   * An **animated preview** of the chosen effect plays on the keyboard picture, with the light coming out around the
@@ -46,7 +47,11 @@ supports the X98 PRO: try it too.
 * **Indicator LEDs** on the picture: Num Lock and Caps Lock follow the computer's real state, W lights when game mode
   locks the Win key, and the battery LED lights while charging or when the battery is low.
 * **Settings:** debounce, light-off and deep-sleep times, **game mode** (disables the Win key in the keyboard itself),
-  factory reset.
+  **automatic Windows/macOS detection**, factory reset. On revision 1996 also the keyboard's own options: lock the Win
+  key, swap WASD with the arrows, backlight off, and which mode (Windows/macOS) it is in.
+* **Keyboard backup:** save the keyboard's three profiles (normal and Fn keys), the macros they use, the lighting and
+  the settings to one file, and restore it later (only what differs is written; cable only). Per-key colours are not
+  included: the keyboard cannot report them.
 * **Profiles** saved on your computer, with import/export (JSON).
 
 <p align="center">

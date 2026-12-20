@@ -63,7 +63,13 @@ _MOUSENAME = dict(MOUSE)
 _SPECIALNAME = dict(SPECIAL)
 
 
+MOUSE_EVENT_NAMES = {0xF0: "Botão esquerdo", 0xF1: "Botão direito", 0xF2: "Botão do meio", 0xF3: "Botão voltar",
+                     0xF4: "Botão avançar", 0xF9: "Mover o mouse"}
+
+
 def key_name(usage):
+    if usage in MOUSE_EVENT_NAMES:
+        return tr(MOUSE_EVENT_NAMES[usage])
     return tr(_KEYNAME.get(usage, f"0x{usage:02X}"))
 
 

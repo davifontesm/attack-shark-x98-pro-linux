@@ -56,12 +56,17 @@ def save_applied(snapshot):
 
 
 def macro_to_dict(m):
-    return {"name": m.name, "repeat": m.repeat, "events": [[e.usage, int(e.down), e.delay_ms] for e in m.events]}
+    return {"name": m.name, "repeat": m.repeat,
+            "events": [[e.usage, int(e.down), e.delay_ms] + ([e.dx, e.dy] if e.dx or e.dy else []) for e in m.events]}
 
 
 def macro_from_dict(d):
-    return Macro(str(d.get("name", "Macro")), [MacroEvent(int(u), bool(dn), int(t)) for u, dn, t in d.get("events", [])],
-                 int(d.get("repeat", 1)))
+    evs = []
+    for ev in d.get("events", []):
+        u, dn, t = ev[:3]
+        dx, dy = (ev[3], ev[4]) if len(ev) >= 5 else (0, 0)
+        evs.append(MacroEvent(int(u), bool(dn), int(t), int(dx), int(dy)))
+    return Macro(str(d.get("name", "Macro")), evs, int(d.get("repeat", 1)))
 
 
 def load_macros():

@@ -100,8 +100,9 @@ transport refuses them (`protocol.FORBIDDEN`). Factory reset, clock and pictures
 
 ### 3.4 Macros
 
-50 slots × 256 bytes: u16 LE repeat count, then events: `[usage, pressed<<7 | delay]` when the delay is 1..127 ms,
-otherwise `[usage, pressed?0x80:0, delay u16 LE]`; four zero bytes end it. Written page by page (56 bytes), up to the
+50 slots × 256 bytes: u16 LE repeat count, then events: `[code, pressed<<7 | delay]` when the delay is 1..127 ms,
+otherwise `[code, pressed?0x80:0, delay u16 LE]`; four zero bytes end it. Codes are HID usages `04..EF` and mouse
+buttons `F0..F4` (left, right, middle, back, forward); a pointer move is `[F9, delay, dx i8, dy i8]` (delay ≤ 255 ms). Written page by page (56 bytes), up to the
 last non-empty page. On connect the app reads every macro a key uses and puts it in its list (names stay local).
 
 ### 3.5 Screen
@@ -124,6 +125,20 @@ last non-empty page. On connect the app reads every macro a key uses and puts it
 Debounce 1..10. Sleep: four u16 LE seconds (sleep BT, sleep 2.4G, deep BT, deep 2.4G), written at bytes 8..15; the app
 sets BT and 2.4G to the same values. Game mode is the Win key's slot set to zero.
 
+* Host-OS auto-detect, both families: `17 [0|1]`, read `97` → reply[1] == 1.
+* Keyboard options, **yc500 (1996) only**: read `86 [0]`, write `06 [0, flags, fn, power]`. Flags (reply[2]): bit 0
+  Win lock, bit 1 macOS mode (read-only, switched on the keyboard), bit 3 WASD swap, bit 4 backlight off, bit 5 side
+  light; the app re-reads before writing and keeps the high bits, bytes 3–4 and the side-light bit. gen2 has a
+  `09`/`89` pair whose bits nobody has decoded: not used (as in sharkfin).
+
+### 3.7 Backup
+
+A JSON file (`app: attack-shark-x98-pro`, `device_id`) with the raw 512-byte base and Fn layers of the 3 profiles,
+the raw blobs of the macros they use, lighting, debounce, sleep, auto-detect and (1996) options. Restoring refuses
+another revision's file and the receiver; it writes changed macros, then per layer the changed slots one by one
+(checked by reading back) or the whole layer when more than 10 changed, then the profile, lighting and settings. A
+yc500 whole-layer write carries 9 × 56 = 504 bytes, so slots 126–127 are never written that way.
+
 ## 4. How the app works
 
 * `x98/device.py` — a worker thread. Finds the keyboard (cable before receiver), identifies it, reads the active
@@ -145,7 +160,10 @@ sets BT and 2.4G to the same values. Game mode is the Win key's slot set to zero
 
 The worker was run against a simulated keyboard that answers the commands above the way sharkfin describes the
 firmware (both families, plus a simulated receiver), and the window was driven against it:
-* sync reads back profile, lighting, layers, Fn layer, macros, debounce and sleep;
+* sync reads back profile, lighting, layers, Fn layer, macros (with mouse events), debounce, sleep, auto-detect and
+  (1996) keyboard options;
+* a backup is saved, the simulated keyboard is changed in every profile, and restoring makes it equal again; another
+  revision's file, a bad file and the receiver are refused;
 * single-slot writes, the whole-layer fallback, Fn writes, macros, lighting and settings land and read back the same;
 * profile switching re-reads; the receiver path reports battery and "asleep"; factory reset is refused over the air;
 * no forbidden opcode is ever sent; with no keyboard every control is locked.
@@ -159,10 +177,12 @@ This proves the app follows the documented protocol, not that the documentation 
 3. The app should show the keyboard's current effect, colour, brightness and speed. Change them and watch.
 4. Remap one key, then a Fn-layer key; Fn+1/2/3 on the keyboard should switch the app's profile buttons.
 5. Custom mode: paint a few keys (wait for the 10 s pacing).
-6. A macro on a key; game mode; debounce; sleep.
+6. A macro on a key (one with a mouse click and a pointer move too); game mode; debounce; sleep; auto-detect.
+   On 1996: Win lock, WASD swap and backlight off.
 7. Receiver: the battery percentage; let it sleep and wake it.
 8. Screen page (cable): send a picture to slot 1. On 4109 this is the experimental path: report whether it shows.
-9. Factory reset (cable).
+9. Save a backup, change something, restore it.
+10. Factory reset (cable).
 
 ## 7. Credits
 

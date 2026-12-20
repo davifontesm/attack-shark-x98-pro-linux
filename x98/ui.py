@@ -17,7 +17,7 @@ from .i18n import LANGS, get_setting, set_language, set_setting, tr  # noqa: E40
 from .keyboard_widget import KeyboardView, lock_states  # noqa: E402
 from . import effects, protocol  # noqa: E402
 from .layout import BRIGHTNESS_MAX, KEYS, KNOB_DEFAULT, KNOB_NAMES, LIGHT_MODES, SCREEN_SIZE, SCREEN_SLOTS, SPEED_MAX  # noqa: E402
-from .model import (BY_INDEX, DEFAULT, FACTORY, FN_LOCKED, LAYER_FN, LAYER_NORMAL, Action, Config, Macro,  # noqa: E402
+from .model import (MOUSE_MOVE, BY_INDEX, DEFAULT, FACTORY, FN_LOCKED, LAYER_FN, LAYER_NORMAL, Action, Config, Macro,  # noqa: E402
                     MacroEvent)
 
 esc = GLib.markup_escape_text   # rows and toasts parse Pango markup; user text must be escaped
@@ -743,7 +743,7 @@ class Window(Adw.ApplicationWindow):
             self.macro_rows.append(r)
             return
         for i, m in enumerate(self.macros):
-            keys = [KC.key_name(e.usage) for e in m.events if e.down]
+            keys = [KC.key_name(e.usage) for e in m.events if e.down or e.usage == MOUSE_MOVE]
             r = Adw.ActionRow(title=esc(f"M{i + 1} · {m.name}"),
                               subtitle=esc((" → ".join(keys[:8]) + (" …" if len(keys) > 8 else "")) or tr("vazio")))
             ed = Gtk.Button(icon_name="document-edit-symbolic", valign=Gtk.Align.CENTER, tooltip_text=tr("Editar"))
@@ -804,7 +804,11 @@ class Window(Adw.ApplicationWindow):
             if not events:
                 listing.set_label(tr("Clique em Gravar e digite. Os tempos entre as teclas são guardados."))
                 return
-            lines = [f"{'↓' if e.down else '↑'} {KC.key_name(e.usage):<12} {e.delay_ms:>5} ms" for e in events]
+            def name(e):
+                return f"{KC.key_name(e.usage)} ({e.dx:+d}, {e.dy:+d})" if e.usage == MOUSE_MOVE else KC.key_name(e.usage)
+            arrow = {True: "↓", False: "↑"}
+            lines = [f"{'→' if e.usage == MOUSE_MOVE else arrow[bool(e.down)]} {name(e):<24} {e.delay_ms:>5} ms"
+                     for e in events]
             listing.set_label("\n".join(lines))
         redraw()
 
@@ -815,10 +819,42 @@ class Window(Adw.ApplicationWindow):
             t = now()
             if events and last["t"] is not None:
                 ev = events[-1]
-                events[-1] = MacroEvent(ev.usage, ev.down, min(65535, int((t - last["t"]) * 1000)))
+                cap = 255 if ev.usage == MOUSE_MOVE else 65535
+                events[-1] = MacroEvent(ev.usage, ev.down, min(cap, int((t - last["t"]) * 1000)), ev.dx, ev.dy)
             last["t"] = t
             events.append(MacroEvent(usage, down, 10))
             redraw()
+
+        # mouse buttons: clicked on this pad while recording (GTK 1 left, 2 middle, 3 right, 8 back, 9 forward)
+        pad = Gtk.Label(label=tr("Clique aqui (com qualquer botão do mouse) para gravar cliques"), height_request=44)
+        pad.add_css_class("card")
+        pad.add_css_class("dim-label")
+        click = Gtk.GestureClick(button=0)
+        btn_code = {1: 0xF0, 3: 0xF1, 2: 0xF2, 8: 0xF3, 9: 0xF4}
+
+        def on_click(g, _n, _x, _y, down):
+            code = btn_code.get(g.get_current_button())
+            if rec.get_active() and code is not None:
+                add(code, down)
+        click.connect("pressed", lambda g, n, x, y: on_click(g, n, x, y, True))
+        click.connect("released", lambda g, n, x, y: on_click(g, n, x, y, False))
+        pad.add_controller(click)
+        # pointer moves: typed in (recording every motion would make huge macros), -127..127 per move
+        mv = Gtk.Box(spacing=6)
+        dx = Gtk.SpinButton.new_with_range(-127, 127, 1)
+        dy = Gtk.SpinButton.new_with_range(-127, 127, 1)
+        dx.set_value(0)
+        dy.set_value(0)
+        mvb = Gtk.Button(label=tr("Adicionar movimento"))
+
+        def add_move(*_):
+            if dx.get_value_as_int() or dy.get_value_as_int():
+                last["t"] = None
+                events.append(MacroEvent(MOUSE_MOVE, False, 10, dx.get_value_as_int(), dy.get_value_as_int()))
+                redraw()
+        mvb.connect("clicked", add_move)
+        for wdg in (Gtk.Label(label=tr("Mover o mouse")), Gtk.Label(label="x"), dx, Gtk.Label(label="y"), dy, mvb):
+            mv.append(wdg)
         ctl = Gtk.EventControllerKey()
 
         def kp(_c, keyval, _code, _st):
@@ -856,7 +892,7 @@ class Window(Adw.ApplicationWindow):
             self._render_macros()
             dlg.close()
         save.connect("clicked", do_save)
-        for w in (g, tools, sc, save):
+        for w in (g, tools, pad, mv, sc, save):
             box.append(w)
         dlg.present(self)
 
@@ -1027,11 +1063,97 @@ class Window(Adw.ApplicationWindow):
         rb.connect("clicked", self._factory_reset)
         reset.add_suffix(rb)
         g2.add(reset)
+        g3 = Adw.PreferencesGroup(title=tr("Sistema"))
+        self.autoos_row = Adw.SwitchRow(title=tr("Detectar Windows ou macOS sozinho"),
+                                        subtitle=tr("O teclado escolhe sozinho a camada de Windows ou de Mac"))
+        self.autoos_row.connect("notify::active", self._on_options)
+        self.macmode_row = Adw.ActionRow(title=tr("Modo atual"), subtitle=tr("Trocado no próprio teclado"))
+        self.macmode_lbl = Gtk.Label(valign=Gtk.Align.CENTER)
+        self.macmode_lbl.add_css_class("dim-label")
+        self.macmode_row.add_suffix(self.macmode_lbl)
+        g3.add(self.autoos_row)
+        g3.add(self.macmode_row)
+        self.opt_group = Adw.PreferencesGroup(title=tr("Opções do próprio teclado"),
+                                              description=tr("Só nesta revisão (1996); nas outras ninguém decifrou "
+                                                             "ainda onde ficam."))
+        self.winlock_row = Adw.SwitchRow(title=tr("Travar a tecla Win"),
+                                         subtitle=tr("Pelo firmware; o Modo jogo acima faz isso desativando a tecla"))
+        self.wasd_row = Adw.SwitchRow(title=tr("Trocar WASD com as setas"))
+        self.ledoff_row = Adw.SwitchRow(title=tr("Desligar a luz de fundo"))
+        for r in (self.winlock_row, self.wasd_row, self.ledoff_row):
+            r.connect("notify::active", self._on_options)
+            self.opt_group.add(r)
+        g4 = Adw.PreferencesGroup(title=tr("Backup do teclado"),
+                                  description=tr("Os 3 perfis (teclas normais e Fn), os macros usados, a luz e os "
+                                                 "ajustes, lidos do teclado num arquivo. As cores tecla a tecla não "
+                                                 "entram: o teclado não deixa lê-las."))
+        exp = Adw.ActionRow(title=tr("Salvar backup…"), subtitle=tr("Pelo cabo ou pelo receptor"))
+        eb = Gtk.Button(label=tr("Salvar…"), valign=Gtk.Align.CENTER)
+        eb.connect("clicked", self._export_backup)
+        exp.add_suffix(eb)
+        imp = Adw.ActionRow(title=tr("Restaurar backup…"),
+                            subtitle=tr("Grava no teclado só o que for diferente (só pelo cabo)"))
+        ib = Gtk.Button(label=tr("Restaurar…"), valign=Gtk.Align.CENTER)
+        ib.connect("clicked", self._import_backup)
+        imp.add_suffix(ib)
+        g4.add(exp)
+        g4.add(imp)
         note = self._note(tr("Este app ainda não foi testado num X98 PRO de verdade: o protocolo vem do projeto sharkfin. "
                              "Quando o teclado conecta, o app lê as configurações dele e mostra o que ele tem; cada "
                              "mudança é gravada logo depois de feita."), "x98-warn")
-        self._lockable += [g, g2]
-        self._page("ajustes", tr("Ajustes"), "emblem-system-symbolic", [g, g2, note])
+        self._lockable += [g, g2, g3, self.opt_group, g4]
+        self._page("ajustes", tr("Ajustes"), "emblem-system-symbolic", [g, g2, g3, self.opt_group, g4, note])
+
+    def _on_options(self, *_):
+        if self._loading:
+            return
+        if self.cfg.auto_os is not None:
+            self.cfg.auto_os = self.autoos_row.get_active()
+        if self.cfg.options is not None:
+            self.cfg.options = {"win_lock": self.winlock_row.get_active(), "wasd": self.wasd_row.get_active(),
+                                "led_off": self.ledoff_row.get_active()}
+        self._touch("options")
+
+    def _export_backup(self, _b):
+        fd = Gtk.FileDialog(title=tr("Salvar backup do teclado"),
+                            initial_name=f"x98-pro-{self.info.get('device_id', '')}-backup.json")
+
+        def done(d, res):
+            try:
+                f = d.save_finish(res)
+            except GLib.Error:
+                return
+            self.worker.export_backup(f.get_path())
+            self.toasts.add_toast(Adw.Toast(title=tr("Lendo o teclado…"), timeout=2))
+        fd.save(self, None, done)
+
+    def _import_backup(self, _b):
+        fd = Gtk.FileDialog(title=tr("Restaurar backup do teclado"))
+        flt = Gtk.FileFilter(name="JSON")
+        flt.add_pattern("*.json")
+        store = Gio.ListStore.new(Gtk.FileFilter)
+        store.append(flt)
+        fd.set_filters(store)
+
+        def done(d, res):
+            try:
+                f = d.open_finish(res)
+                with open(f.get_path()) as fh:
+                    data = json.load(fh)
+            except GLib.Error:
+                return
+            except (OSError, ValueError) as e:
+                self.toasts.add_toast(Adw.Toast(title=esc(tr("Não consegui abrir o arquivo ({}).").format(e))))
+                return
+            a = Adw.AlertDialog(heading=tr("Restaurar este backup?"),
+                                body=tr("Teclas, macros, luz e ajustes dos 3 perfis do teclado ficam iguais aos do "
+                                        "arquivo. Pode levar um minuto."))
+            a.add_response("cancel", tr("Cancelar"))
+            a.add_response("go", tr("Restaurar"))
+            a.set_response_appearance("go", Adw.ResponseAppearance.DESTRUCTIVE)
+            a.connect("response", lambda _d, r: r == "go" and self.worker.import_backup(data))
+            a.present(self)
+        fd.open(self, None, done)
 
     @staticmethod
     def _fill_times(row, choices, value):
@@ -1190,6 +1312,16 @@ class Window(Adw.ApplicationWindow):
         self._fill_times(self.deep_row, DEEP_CHOICES, self.cfg.sleep[3])
         if 0 <= self.cfg.profile < 3:
             self.onboard_btns[self.cfg.profile].set_active(True)
+        self.autoos_row.set_visible(self.cfg.auto_os is not None)
+        self.autoos_row.set_active(bool(self.cfg.auto_os))
+        mac = getattr(self, "mac_mode", None)
+        self.macmode_row.set_visible(mac is not None)
+        self.macmode_lbl.set_label("macOS" if mac else "Windows")
+        self.opt_group.set_visible(self.cfg.options is not None)
+        op = self.cfg.options or {}
+        self.winlock_row.set_active(bool(op.get("win_lock")))
+        self.wasd_row.set_active(bool(op.get("wasd")))
+        self.ledoff_row.set_active(bool(op.get("led_off")))
         self._loading = False
         self._update_light_sensitivity()
         self._update_key_card()
@@ -1251,6 +1383,8 @@ class Window(Adw.ApplicationWindow):
             out.add("macros")
         if a["debounce"] != b.get("debounce") or a["sleep"] != b.get("sleep"):
             out.add("settings")
+        if a.get("auto_os") != b.get("auto_os") or a.get("options") != b.get("options"):
+            out.add("options")
         return out
 
     def _write_now(self):
@@ -1310,15 +1444,16 @@ class Window(Adw.ApplicationWindow):
         cfg = Config.from_dict(d)
         cfg.profile = data.get("profile", 0)
         for slot, (repeat, events) in sorted(data.get("macros", {}).items()):
-            evs = [MacroEvent(u, dn, dl) for u, dn, dl in events]
+            evs = [MacroEvent(*ev) for ev in events]
             while len(self.macros) <= slot:
                 self.macros.append(Macro(tr("Macro {}").format(len(self.macros) + 1)))
             m = self.macros[slot]
-            if [(e.usage, e.down, e.delay_ms) for e in m.events] != list(events) or m.repeat != repeat:
+            if [e.key() for e in m.events] != [e.key() for e in evs] or m.repeat != repeat:
                 self.macros[slot] = Macro(m.name, evs, repeat)
         prof.save_macros(self.macros)
         self._render_macros()
         self.unmapped = set(data.get("unmapped", []))
+        self.mac_mode = data.get("mac_mode")
         self.cfg = cfg
         self._applied = self._snapshot(cfg, self.macros)
         prof.save_applied(self._applied)

@@ -41,11 +41,19 @@ class Light:
     rgb: tuple = (255, 106, 26)
 
 
+MOUSE_MOVE = 0xF9                  # MacroEvent.usage of a pointer move (dx, dy); 0xF0..0xF4 are mouse buttons
+
+
 @dataclass
 class MacroEvent:
-    usage: int                     # HID usage (keyboard)
+    usage: int                     # HID usage (keyboard), 0xF0..0xF4 mouse button, MOUSE_MOVE
     down: bool
-    delay_ms: int                  # pause before the next event
+    delay_ms: int                  # pause before the next event (a move keeps at most 255 ms)
+    dx: int = 0                    # pointer moves only, -127..127
+    dy: int = 0
+
+    def key(self):
+        return (self.usage, bool(self.down), int(self.delay_ms), int(self.dx), int(self.dy))
 
 
 @dataclass
@@ -63,6 +71,8 @@ class Config:
     layers: list = field(default_factory=lambda: [{}, {}])        # [normal, Fn]: slot -> Action
     debounce: int = 5                                             # 1..10
     sleep: tuple = SLEEP_DEFAULT
+    auto_os: object = None                                        # host-OS auto-detect; None = not reported
+    options: object = None                                        # revision 1996: {"win_lock", "wasd", "led_off"}
 
     def copy(self):
         return copy.deepcopy(self)
@@ -86,6 +96,8 @@ class Config:
             "layers": [{str(k): a.to_list() for k, a in lay.items()} for lay in self.layers],
             "debounce": self.debounce,
             "sleep": list(self.sleep),
+            "auto_os": self.auto_os,
+            "options": dict(self.options) if self.options is not None else None,
         }
 
     @staticmethod
@@ -103,4 +115,8 @@ class Config:
         c.debounce = max(1, min(10, int(d.get("debounce", 5))))
         sl = d.get("sleep", SLEEP_DEFAULT)
         c.sleep = tuple(int(x) for x in sl[:4]) if len(sl) >= 4 else SLEEP_DEFAULT
+        ao = d.get("auto_os")
+        c.auto_os = None if ao is None else bool(ao)
+        op = d.get("options")
+        c.options = None if not isinstance(op, dict) else {k: bool(op.get(k, False)) for k in ("win_lock", "wasd", "led_off")}
         return c

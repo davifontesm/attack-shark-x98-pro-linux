@@ -16,12 +16,16 @@ REPORT_LEN = 64
 FAMILY = {
     "yc500": dict(set_profile=0x05, get_profile=0x85, get_keys=0x89, set_key=0x13, set_fn_key=0x15, get_fn=0x90,
                   bulk_keys=0x09, bulk_fn=0x10, set_debounce=0x11, get_debounce=0x91, debounce_at=2,
-                  set_sleep=0x12, get_sleep=0x92, sleep_at=1, set_macro=0x16, reset=0x02, speed_max=5),
+                  set_sleep=0x12, get_sleep=0x92, sleep_at=1, set_macro=0x16, reset=0x02, speed_max=5,
+                  kboption=(0x06, 0x86)),
+    # gen2 has a keyboard-options pair too (0x09/0x89), but its bits are not decoded: not used (as in sharkfin).
     "gen2": dict(set_profile=0x04, get_profile=0x84, get_keys=0x8A, set_key=0x0A, set_fn_key=0x10, get_fn=0x90,
                  bulk_keys=0x0A, bulk_fn=None, set_debounce=0x06, get_debounce=0x86, debounce_at=1,
-                 set_sleep=0x11, get_sleep=0x91, sleep_at=8, set_macro=0x0B, reset=0x01, speed_max=4),
+                 set_sleep=0x11, get_sleep=0x91, sleep_at=8, set_macro=0x0B, reset=0x01, speed_max=4,
+                 kboption=None),
 }
 IDENTIFY, GET_LED, SET_LED, SET_USERPIC, GET_MACRO, SET_CLOCK = 0x8F, 0x87, 0x07, 0x0C, 0x8B, 0x28
+SET_AUTO_OS, GET_AUTO_OS = 0x17, 0x97               # [op, 0|1] / reply[1] == 1, both families
 SCREEN_ANNOUNCE, SCREEN_PAGE = 0xA5, 0x25          # mode-16 (RGB565) displays
 FLAG_FIXED, FLAG_RAINBOW = 7, 8                    # X98 PRO: not the swapped lineage (vendor table)
 MACRO_SLOTS, MACRO_BYTES = 50, 256
@@ -163,11 +167,20 @@ def userpic_packets(family, colors):
 
 
 # ------------------------------------------------------------------ macros (50 slots x 256 bytes)
+MOUSE_MOVE = 0xF9
+
+
 def macro_blob(events, repeat):
-    """events: [(usage, down, delay_ms)]. Short form when 1 <= delay <= 127, long form otherwise."""
+    """events: [(code, down, delay_ms[, dx, dy])]: HID usages 0x04..0xEF, mouse buttons 0xF0..0xF4, and pointer
+    moves 0xF9 [0xF9, delay, dx, dy]. Keys/buttons use the short form when 1 <= delay <= 127, long otherwise."""
     s = bytearray()
-    for usage, down, delay in events:
-        if not 0x04 <= usage <= 0xEF:
+    for ev in events:
+        usage, down, delay = ev[0], ev[1], ev[2]
+        if usage == MOUSE_MOVE:
+            dx, dy = (ev[3], ev[4]) if len(ev) >= 5 else (0, 0)
+            s += bytes([MOUSE_MOVE, max(0, min(255, int(delay))), int(dx) & 0xFF, int(dy) & 0xFF])
+            continue
+        if not (0x04 <= usage <= 0xEF or 0xF0 <= usage <= 0xF4):
             continue
         hi = 0x80 if down else 0
         delay = max(0, min(0xFFFF, int(delay)))
@@ -184,14 +197,18 @@ def macro_blob(events, repeat):
 
 
 def parse_macro(blob):
-    """-> (repeat, [(usage, down, delay_ms)]); mouse events are skipped."""
+    """-> (repeat, [(code, down, delay_ms, dx, dy)]), keys, mouse buttons and pointer moves."""
     repeat = int.from_bytes(blob[0:2], "little")
     ev, i = [], 2
     while i + 1 < MACRO_BYTES:
         code = blob[i]
         if code == 0:
             break
-        if code == 0xF9:                   # mouse move
+        if code == MOUSE_MOVE:
+            if i + 3 >= MACRO_BYTES:
+                break
+            sx = lambda b: b - 256 if b > 127 else b  # noqa: E731
+            ev.append((MOUSE_MOVE, False, blob[i + 1], sx(blob[i + 2]), sx(blob[i + 3])))
             i += 4
             continue
         down, low = bool(blob[i + 1] & 0x80), blob[i + 1] & 0x7F
@@ -201,9 +218,9 @@ def parse_macro(blob):
             if i + 3 >= MACRO_BYTES:
                 break
             delay, i = int.from_bytes(blob[i + 2:i + 4], "little"), i + 4
-        if 0x04 <= code <= 0xEF:
-            ev.append((code, down, delay))
-        elif not 0xF0 <= code <= 0xF4:
+        if 0x04 <= code <= 0xEF or 0xF0 <= code <= 0xF4:
+            ev.append((code, down, delay, 0, 0))
+        else:
             break
     return repeat, ev
 
@@ -243,6 +260,30 @@ def parse_sleep(reply, family):
     if reply[0] != FAMILY[family]["get_sleep"]:
         return None
     return tuple(int.from_bytes(reply[at + i * 2:at + i * 2 + 2], "little") for i in range(4))
+
+
+def auto_os_packet(on):
+    return packet(SET_AUTO_OS, [1 if on else 0])
+
+
+def parse_kboption(reply, family):
+    """yc500 keyboard options (reply[2] bits: 1 Win lock, 2 macOS mode (read-only), 8 WASD swap, 16 backlight off;
+    reply[3] Fn matrix and reply[4] power save are kept as read). -> dict or None."""
+    kb = FAMILY[family]["kboption"]
+    if not kb or len(reply) < 5 or reply[0] != kb[1]:
+        return None
+    f = reply[2]
+    return dict(win_lock=bool(f & 1), mac=bool(f & 2), wasd=bool(f & 8), led_off=bool(f & 16), raw=bytes(reply[2:5]))
+
+
+def kboption_packet(family, opts, raw):
+    """raw: bytes 2..4 of the last read; the high bits, side light, Fn matrix and power save are written back."""
+    kb = FAMILY[family]["kboption"]
+    if not kb:
+        raise Unsupported("keyboard options are not decoded for this revision")
+    flags = (raw[0] & 0xE0) | (1 if opts.get("win_lock") else 0) | (8 if opts.get("wasd") else 0) | \
+        (16 if opts.get("led_off") else 0)
+    return packet(kb[0], [0, flags, raw[1], raw[2]])
 
 
 def clock_packet(now):

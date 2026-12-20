@@ -4,6 +4,7 @@ connects so the app shows what the keyboard really has, writes the changes, and 
 Pacing follows sharkfin: 12 ms between reports, 400 ms between key writes, 1 s after lighting and settings writes,
 100 ms between flash pages with a 2 s settle and 10 s between per-key colour uploads."""
 import datetime
+import json
 import queue
 import threading
 import time
@@ -154,6 +155,7 @@ class Worker(threading.Thread):
         self.profile = 0
         self.entries = [{}, {}]                          # what the keyboard holds now: layer -> slot -> entry
         self.macro_blobs = {}
+        self.kbopt_raw = None                            # yc500 keyboard-option bytes as last read
         self.slot_map = {}                               # layout slot -> board slot (identity unless inferred)
         self.slot_cache = {}                             # device id -> slots found before (the wiring never changes)
         self.sync_clock = True
@@ -179,6 +181,12 @@ class Worker(threading.Thread):
 
     def factory_reset(self):
         self.jobs.put(("reset",))
+
+    def export_backup(self, path):
+        self.jobs.put(("export", path))
+
+    def import_backup(self, data):
+        self.jobs.put(("import", data))
 
     def shutdown(self):
         self._halt.set()
@@ -300,10 +308,11 @@ class Worker(threading.Thread):
         reply = self.link.roundtrip(P.packet(P.FAMILY[self.family]["get_profile"]))
         return reply[1] if reply[1] < 3 else 0
 
-    def _read_layer(self, fn):
+    def _read_layer(self, fn, profile=None):
+        profile = self.profile if profile is None else profile
         out = bytearray()
         for page in range(8):
-            out += self.link.read_page(P.keymap_read(self.family, self.profile, page, fn))
+            out += self.link.read_page(P.keymap_read(self.family, profile, page, fn))
         return out
 
     def _read_macro(self, slot):
@@ -374,6 +383,21 @@ class Worker(threading.Thread):
                 cfg["sleep"] = list(sl)
         except OSError:
             data["partial"].append("sleep")
+        try:
+            r = self.link.roundtrip(P.packet(P.GET_AUTO_OS))
+            cfg["auto_os"] = r[1] == 1 if r[1] in (0, 1) else None
+        except OSError:
+            cfg["auto_os"] = None
+        self.kbopt_raw, data["mac_mode"] = None, None
+        if fam["kboption"]:
+            try:
+                o = P.parse_kboption(self.link.roundtrip(P.packet(fam["kboption"][1], [0])), self.family)
+            except OSError:
+                o = None
+            if o:
+                self.kbopt_raw = o["raw"]
+                cfg["options"] = {k: o[k] for k in ("win_lock", "wasd", "led_off")}
+                data["mac_mode"] = o["mac"]
         used = sorted({m[s * 4 + 2] for m in (base, fn) for s in range(128)
                        if m[s * 4] == 9 and m[s * 4 + 2] < P.MACRO_SLOTS})
         self.macro_blobs, macros = {}, {}
@@ -417,13 +441,14 @@ class Worker(threading.Thread):
             self._bulk_layer(matrix, layer == 1)
             self.entries[layer] = dict(want)
 
-    def _bulk_layer(self, matrix, fn):
+    def _bulk_layer(self, matrix, fn, profile=None):
+        profile = self.profile if profile is None else profile
         if self.family == "yc500":
-            pkts = P.yc500_bulk_layer(self.profile, matrix, fn)
+            pkts = P.yc500_bulk_layer(profile, matrix, fn)
         elif fn:
             raise P.Unsupported(tr("Este teclado não aceita gravar a camada Fn inteira de uma vez."))
         else:
-            pkts = P.gen2_bulk_layer(self.profile, matrix)
+            pkts = P.gen2_bulk_layer(profile, matrix)
         for pkt in pkts:
             self._gap(FLASH_PAGE_GAP)
             self.link.send(pkt)
@@ -446,7 +471,7 @@ class Worker(threading.Thread):
         for slot, m in enumerate(macros[:P.MACRO_SLOTS]):
             if slot not in used:
                 continue
-            blob = P.macro_blob([(e.usage, e.down, e.delay_ms) for e in m.events], m.repeat)
+            blob = P.macro_blob([e.key() for e in m.events], m.repeat)
             if self.macro_blobs.get(slot) == bytes(blob):
                 continue
             for pkt in P.macro_packets(self.family, slot, blob):
@@ -472,6 +497,120 @@ class Worker(threading.Thread):
             self.link.send(P.debounce_packet(self.family, cfg.debounce))
             self._gap(SETTING_GAP)
             self.link.send(P.sleep_packet(self.family, cfg.sleep))
+        if "options" in sections:
+            self._write_options(cfg.auto_os, cfg.options)
+
+    def _write_options(self, auto_os, options):
+        if auto_os is not None:
+            self._gap(SETTING_GAP)
+            self.link.send(P.auto_os_packet(auto_os))
+        kb = P.FAMILY[self.family]["kboption"]
+        if options is not None and kb:
+            o = P.parse_kboption(self.link.roundtrip(P.packet(kb[1], [0])), self.family)   # keep the other bits
+            if o is None:
+                raise P.Unsupported(tr("O teclado não respondeu às opções; nada foi mudado."))
+            self._gap(SETTING_GAP)
+            self.link.send(P.kboption_packet(self.family, options, o["raw"]))
+            self.kbopt_raw = o["raw"]
+
+    # ---- whole-keyboard backup (like sharkfin's): every profile's layers, used macros, lighting and settings
+    def _export(self, path):
+        fam = P.FAMILY[self.family]
+        layers, fns = [], []
+        for p in range(3):
+            layers.append(bytes(self._read_layer(False, p)).hex())
+            fns.append(bytes(self._read_layer(True, p)).hex())
+        used = sorted({m[s * 4 + 2] for lay in layers + fns for m in [bytes.fromhex(lay)] for s in range(128)
+                       if m[s * 4] == 9 and m[s * 4 + 2] < P.MACRO_SLOTS})
+        macros = {str(s): bytes(self._read_macro(s)).hex() for s in used}
+        led = P.parse_led(self.link.roundtrip(P.packet(P.GET_LED)), self.family)
+        deb = self.link.roundtrip(P.packet(fam["get_debounce"]))[fam["debounce_at"]]
+        sleep = P.parse_sleep(self.link.roundtrip(P.packet(fam["get_sleep"])), self.family)
+        out = {"app": "attack-shark-x98-pro", "version": 1, "device_id": self.dev_id, "family": self.family,
+               "active_profile": self.profile, "layers": layers, "fn_layers": fns, "macros": macros,
+               "light": led, "debounce": deb, "sleep": list(sleep) if sleep else None}
+        try:
+            r = self.link.roundtrip(P.packet(P.GET_AUTO_OS))
+            out["auto_os"] = r[1] == 1 if r[1] in (0, 1) else None
+        except OSError:
+            out["auto_os"] = None
+        if fam["kboption"]:
+            o = P.parse_kboption(self.link.roundtrip(P.packet(fam["kboption"][1], [0])), self.family)
+            out["options"] = {k: o[k] for k in ("win_lock", "wasd", "led_off")} if o else None
+        if out["light"]:
+            out["light"]["rgb"] = list(out["light"]["rgb"])
+        with open(path, "w") as f:
+            json.dump(out, f, indent=1)
+
+    def _apply_layer(self, profile, fn, target):
+        """Make one layer of one profile equal `target` (512 raw bytes): changed slots one by one, checked;
+        the whole layer when many changed or a single write did not land (where the family allows it)."""
+        bulk_ok = self.family == "yc500" or not fn
+        current = self._read_layer(fn, profile)
+        differ = [s for s in range(128) if current[s * 4:s * 4 + 4] != target[s * 4:s * 4 + 4]]
+        if not differ:
+            return 0
+        if len(differ) <= BULK_THRESHOLD or not bulk_ok:
+            for s in differ:
+                self._gap(KEY_GAP)
+                self.link.send(P.key_write(self.family, profile, s, target[s * 4:s * 4 + 4], fn=fn))
+            self._gap(KEY_GAP)
+            back = self._read_layer(fn, profile)
+            if all(back[s * 4:s * 4 + 4] == target[s * 4:s * 4 + 4] for s in differ):
+                return len(differ)
+            if not bulk_ok:
+                raise P.Unsupported(tr("O teclado não aceitou algumas teclas da camada Fn."))
+        wait = self._last_flash + FLASH_COOLDOWN - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        self._bulk_layer(bytearray(target), fn, profile)
+        self._last_flash = time.monotonic()
+        return len(differ)
+
+    def _import(self, data):
+        if self.kind != "cable":
+            raise P.Unsupported(tr("Para restaurar um backup, conecte o teclado pelo cabo USB."))
+        if data.get("app") != "attack-shark-x98-pro" or data.get("device_id") != self.dev_id:
+            raise P.Unsupported(tr("Este backup é de outro teclado ou de outra revisão ({}); nada foi gravado.")
+                                .format(data.get("device_id", "?")))
+        layers = [bytes.fromhex(x) for x in data["layers"]]
+        fns = [bytes.fromhex(x) for x in data["fn_layers"]]
+        if len(layers) != 3 or len(fns) != 3 or any(len(x) != 512 for x in layers + fns):
+            raise P.Unsupported(tr("Arquivo de backup inválido"))
+        for slot, hexblob in sorted(data.get("macros", {}).items(), key=lambda kv: int(kv[0])):
+            blob = bytes.fromhex(hexblob)
+            slot = int(slot)
+            if not 0 <= slot < P.MACRO_SLOTS or len(blob) != P.MACRO_BYTES:
+                continue
+            if bytes(self._read_macro(slot)) != blob:
+                for pkt in P.macro_packets(self.family, slot, blob):
+                    self._gap(FLASH_PAGE_GAP)
+                    self.link.send(pkt)
+        written = 0
+        for p in range(3):
+            written += self._apply_layer(p, False, layers[p])
+            written += self._apply_layer(p, True, fns[p])
+        fam = P.FAMILY[self.family]
+        active = int(data.get("active_profile", self.profile))
+        if active != self.profile and 0 <= active < 3:
+            self._gap(SETTING_GAP)
+            self.link.send(P.packet(fam["set_profile"], [active]))
+            self.profile = active
+            time.sleep(0.3)
+        li = data.get("light")
+        if li:
+            from .model import Light
+            self._gap(LIGHT_GAP)
+            self.link.send(P.led_packet(Light(int(li["mode"]), int(li["brightness"]), int(li["speed"]),
+                                              int(li["option"]), bool(li["rainbow"]), tuple(li["rgb"])), self.family))
+        if data.get("debounce"):
+            self._gap(SETTING_GAP)
+            self.link.send(P.debounce_packet(self.family, max(1, min(10, int(data["debounce"])))))
+        if data.get("sleep"):
+            self._gap(SETTING_GAP)
+            self.link.send(P.sleep_packet(self.family, data["sleep"]))
+        self._write_options(data.get("auto_os"), data.get("options"))
+        return written
 
     def _clock(self):
         self._gap(SETTING_GAP)
@@ -553,6 +692,13 @@ class Worker(threading.Thread):
                 elif job[0] == "screen":
                     self._screen(job[1], job[2])
                     self.on_write_result(True, tr("Imagem enviada para a tela"))
+                elif job[0] == "export":
+                    self._export(job[1])
+                    self.on_write_result(True, tr("Backup do teclado salvo"))
+                elif job[0] == "import":
+                    n = self._import(job[1])
+                    self._sync()
+                    self.on_write_result(True, tr("Backup restaurado no teclado ({} teclas mudaram)").format(n))
                 elif job[0] == "reset":
                     self._reset()
                     self._sync()
