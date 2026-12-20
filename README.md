@@ -108,8 +108,8 @@ sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1
 # Arch             (package names given from memory, not tested)
 sudo pacman -S python-gobject python-cairo gtk4 libadwaita
 
-git clone https://github.com/davifontesm/attack-shark-x98-linux.git
-cd attack-shark-x98-linux
+git clone https://github.com/davifontesm/attack-shark-x98-pro-linux.git
+cd attack-shark-x98-pro-linux
 ./install.sh
 ```
 
