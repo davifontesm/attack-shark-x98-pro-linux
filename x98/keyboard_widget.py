@@ -194,8 +194,8 @@ class KeyboardView(Gtk.DrawingArea):
             cr.set_source_surface(self._photo, 0, 0)
             cr.get_source().set_filter(cairo.FILTER_GOOD)
             cr.paint()
-            if self.glow is not None:        # lights on: the room goes darker so the backlight stands out
-                cr.set_source_rgba(0, 0, 0, 0.55)
+            if self.glow is not None:        # lights on: the case a little darker so the backlight stands out
+                cr.set_source_rgba(0, 0, 0, 0.30)
                 cr.mask_surface(self._photo, 0, 0)
         else:
             _rr(cr, 4, 4, PHOTO_SIZE[0] - 8, PHOTO_SIZE[1] - 8, 40)
@@ -234,8 +234,6 @@ class KeyboardView(Gtk.DrawingArea):
                 cr.stroke()
             else:
                 cr.new_path()
-            if self.glow is not None:
-                continue
             label = self.labels.get(idx, SHORT.get(name, name))
             mark = self.marked.get(idx)
             lum = self._lum.get(idx, 200)
@@ -385,7 +383,7 @@ class KeyboardView(Gtk.DrawingArea):
                 cr.set_source_rgba(r, g, b, alpha * a)
                 cr.fill()
         cr.restore()
-        if self._photo:                      # the keycaps on top, from the picture, darkened like the room
+        if self._photo:                      # the keycaps on top, from the picture, as bright as with the lights off
             cr.save()
             for k in KEYS:
                 _rr(cr, k[3] + 4, k[4] + 2.5, k[5] - 8, k[6] - 6.5, 9)
@@ -393,8 +391,6 @@ class KeyboardView(Gtk.DrawingArea):
             cr.set_source_surface(self._photo, 0, 0)
             cr.get_source().set_filter(cairo.FILTER_GOOD)
             cr.paint()
-            cr.set_source_rgba(0, 0, 0, 0.38)
-            cr.mask_surface(self._photo, 0, 0)
             cr.restore()
         for (code, name, idx, x, y, kw, kh, _fn), (r, g, b, a) in lit:
             if a < 0.02:
