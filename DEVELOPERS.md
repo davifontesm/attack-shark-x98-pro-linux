@@ -22,7 +22,7 @@ this one.
 |---|---|---|---|---|---|
 | 1996 | `yc3121_sg9012_3m_soc` | yc500 | `Common98_SG9012` | volume, fixed | yes (u16 length) |
 | 2934 | `yc3123_sg_sg9012_3m_1k` | gen2 | `Common98_SG9012` | slots 102/108 | yes (u32 length) |
-| 4109 | `ry6602_sg_9012_3m_1k` | gen2 | `Common98_SG9012_V2` (no slot numbers) | slots 102/108 | not evidenced: refused |
+| 4109 | `ry6602_sg_9012_3m_1k` | gen2 | `Common98_SG9012_V2` (no slot numbers) | slots 102/108 | experimental (u16 length) |
 
   An unknown ID is shown as "not recognised" and nothing is written.
 
@@ -111,6 +111,13 @@ last non-empty page. On connect the app reads every macro a key uses and puts it
   `[A5, slot, 1 frame, 0, len lo, len hi, 0, ck]` with the box (0, 0, w, h) low bytes at 8..11, high bytes at 12..15,
   length bytes 2–3 at 16–17; poll it until reply[1] == 1 (10 × 100 ms); then pages `[25, slot, 1, 0, page lo, page hi,
   len, ck]` + 56 bytes, 5 ms apart (1158 pages); then 2 s to settle. Still pictures only.
+* No page is sent unless the announce is answered with reply[1] == 1.
+* 4109 (`ry6602`) is **experimental here, refused by sharkfin**: no ry6602 firmware image has been read. What
+  supports trying: its vendor record declares the same screen (240 × 135, mode 16, 5 layers); the vendor's web
+  uploader builds these packets from the record for every board; and the frame this app sends satisfies every parser
+  sharkfin documents at once (length ≤ 65535 in bytes 4–5 and again as u32 with 16–17, box < 256 in the low bytes).
+  The announce erases nothing on the parsers that were read. On ry5088, the gen2 lineage that forwards frames to a
+  display chip, busy pages are dropped silently, so the app spaces pages 15 ms apart on 4109 and treats it as u16.
 
 ### 3.6 Settings
 
@@ -154,7 +161,7 @@ This proves the app follows the documented protocol, not that the documentation 
 5. Custom mode: paint a few keys (wait for the 10 s pacing).
 6. A macro on a key; game mode; debounce; sleep.
 7. Receiver: the battery percentage; let it sleep and wake it.
-8. Screen page (1996/2934, cable): send a picture to slot 1.
+8. Screen page (cable): send a picture to slot 1. On 4109 this is the experimental path: report whether it shows.
 9. Factory reset (cable).
 
 ## 7. Credits

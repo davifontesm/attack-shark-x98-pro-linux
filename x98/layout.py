@@ -151,11 +151,13 @@ CUSTOM_MODE = 13
 REACTIVE_MODES = {8}
 BRIGHTNESS_MAX = SPEED_MAX = 4
 
-# Known revisions (sharkfin devices.json). family picks the command set; draw = picture upload is evidenced.
+# Known revisions (sharkfin devices.json). family picks the command set. draw: True = picture upload evidenced in
+# firmware (sharkfin); "experimental" = the vendor record declares the same 240x135 RGB565 screen with 5 slots and the
+# vendor's web uploader sends the same packets, but no firmware image of this lineage was read.
 DEVICES = {
     1996: dict(pid=0x4015, family="yc500", draw=True, knob=False, infer_slots=False, name="X98 PRO (1996)"),
     2934: dict(pid=0x5002, family="gen2", draw=True, knob=True, infer_slots=False, name="X98 PRO (2934)"),
-    4109: dict(pid=0x5056, family="gen2", draw=False, knob=True, infer_slots=True, name="X98 PRO (4109)"),
+    4109: dict(pid=0x5056, family="gen2", draw="experimental", knob=True, infer_slots=True, name="X98 PRO (4109)"),
 }
 VID = 0x3151
 DEFAULT_MODE, DEFAULT_BRIGHTNESS, DEFAULT_SPEED = 4, 4, 2

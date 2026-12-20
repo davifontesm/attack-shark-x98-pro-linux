@@ -923,6 +923,10 @@ class Window(Adw.ApplicationWindow):
         elif not self.info.get("draw"):
             txt = tr("Mandar imagens para esta revisão do X98 PRO ({}) ainda não foi confirmado por ninguém, então o "
                      "app não tenta.").format(self.info.get("device_id", "?"))
+        elif self.info.get("draw_experimental"):
+            txt = tr("Experimental nesta revisão ({}): ela declara a mesma tela das outras e o site oficial manda as "
+                     "imagens do mesmo jeito, mas ninguém confirmou ainda. O app só manda a imagem se o teclado "
+                     "responder que está pronto; se não aparecer na tela, avise.").format(self.info.get("device_id", "?"))
         else:
             txt = tr("Ainda não testado num X98 PRO de verdade. O envio leva alguns segundos; não desconecte o cabo.")
         self.pic_note.set_label(txt)
@@ -972,8 +976,10 @@ class Window(Adw.ApplicationWindow):
         return bytes(rgb), pb
 
     def _confirm_picture(self, slot, rgb, pb):
-        d = Adw.AlertDialog(heading=tr("Mandar para a Imagem {}?").format(slot + 1),
-                            body=tr("A imagem que estiver nesse espaço do teclado será substituída."))
+        body = tr("A imagem que estiver nesse espaço do teclado será substituída.")
+        if self.info.get("draw_experimental"):
+            body += "\n\n" + tr("Nesta revisão o envio é experimental e leva uns 20 segundos.")
+        d = Adw.AlertDialog(heading=tr("Mandar para a Imagem {}?").format(slot + 1), body=body)
         pic = Gtk.Picture.new_for_pixbuf(pb)
         pic.set_size_request(240, 135)
         d.set_extra_child(pic)

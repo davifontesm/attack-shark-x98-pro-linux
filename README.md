@@ -63,11 +63,16 @@ write to anything it does not know.
 |---|---|---|---|---|
 | 1996 | `3151:4015` | yc500 | no (volume) | yes |
 | 2934 | `3151:5002` | gen2 | yes | yes |
-| 4109 | `3151:5056` | gen2 | yes | not yet: nobody has confirmed the format |
+| 4109 | `3151:5056` | gen2 | yes | experimental (see below) |
 
 On 4109 the key positions are not in the vendor's layout, so the app finds each key by its factory function (as
 sharkfin does) and remembers where it found it. A key that was already remapped before the first connection cannot be
 found until a factory reset.
+
+Pictures on 4109 are **experimental**. Its vendor record declares the same screen as the other two (240 × 135,
+RGB565, 5 slots) and the official website sends pictures to every board the same way, but nobody has read this
+controller's firmware or tried it yet (sharkfin refuses it for that reason). The app sends the picture only if the
+keyboard answers that it is ready, and spaces the pages more. If it does not show up, please open an issue.
 
 ### What works in each connection mode
 

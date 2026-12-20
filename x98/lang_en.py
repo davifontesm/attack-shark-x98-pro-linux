@@ -1,5 +1,8 @@
 """English strings (the source strings in the code are Portuguese)."""
 EN = {
+    'O teclado não confirmou que estava pronto para receber a imagem, então nada foi enviado.': 'The keyboard did not confirm it was ready for the picture, so nothing was sent.',
+    'Experimental nesta revisão ({}): ela declara a mesma tela das outras e o site oficial manda as imagens do mesmo jeito, mas ninguém confirmou ainda. O app só manda a imagem se o teclado responder que está pronto; se não aparecer na tela, avise.': 'Experimental on this revision ({}): it declares the same screen as the others and the official website sends pictures the same way, but nobody has confirmed it yet. The app only sends the picture if the keyboard answers that it is ready; if it does not show up on the screen, please report it.',
+    'Nesta revisão o envio é experimental e leva uns 20 segundos.': 'On this revision sending is experimental and takes about 20 seconds.',
     'Teclado não encontrado: conecte o cabo USB ou o receptor 2.4G': 'Keyboard not found: plug in the USB cable or the 2.4G receiver',
     'Gravado no teclado': 'Saved to the keyboard',
     'Teclado restaurado para o padrão de fábrica': 'Keyboard restored to factory defaults',

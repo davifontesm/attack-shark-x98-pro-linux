@@ -246,7 +246,8 @@ class Worker(threading.Thread):
     def _after_connect(self):
         self._last_poll = 0.0
         info = {"device_id": self.dev_id, "device": self.spec["name"], "family": self.spec["family"],
-                "kind": self.kind, "draw": self.spec["draw"] and self.kind == "cable", "knob": self.spec["knob"]}
+                "kind": self.kind, "draw": bool(self.spec["draw"]) and self.kind == "cable",
+                "draw_experimental": self.spec["draw"] == "experimental", "knob": self.spec["knob"]}
         self.on_info(info)
         if self.kind == "cable" and self.sync_clock:
             try:
@@ -483,20 +484,28 @@ class Worker(threading.Thread):
             raise P.Unsupported(tr("Mandar imagens para a tela desta versão do X98 PRO ainda não foi confirmado."))
         w, h = SCREEN_SIZE
         data = P.screen_pixels(rgb, w, h)
-        if self.family == "yc500" and len(data) > 0xFFFF:
-            raise P.Unsupported("image too large")
+        experimental = self.spec["draw"] == "experimental"
+        if (self.family == "yc500" or experimental) and len(data) > 0xFFFF:
+            raise P.Unsupported("image too large")      # these read the length as a u16
         self._gap(SETTING_GAP)
         announce = P.screen_announce(slot, len(data), w, h)
-        for _ in range(10):
-            if self.link.roundtrip(announce)[1] == 1:
+        ready = False
+        for _ in range(10):                 # pages go out only if the keyboard says it is ready for them
+            try:
+                ready = self.link.roundtrip(announce)[1] == 1
+            except LinkError:
+                ready = False
+            if ready:
                 break
             time.sleep(0.1)
-        else:
-            raise LinkError(62, "the screen did not get ready")
+        if not ready:
+            raise P.Unsupported(tr("O teclado não confirmou que estava pronto para receber a imagem, então nada "
+                                   "foi enviado."))
         time.sleep(0.1)
+        gap = 0.015 if experimental else 0.005     # display chips drop pages while busy: more room when unproven
         for pkt in P.screen_pages(slot, data):
             self.link.send(pkt)
-            time.sleep(0.005)
+            time.sleep(gap)
         time.sleep(FLASH_SETTLE)
         self._last_write = (time.monotonic(), SETTING_GAP)
 
