@@ -1,0 +1,164 @@
+# Attack Shark X98 PRO — notes for developers
+
+This app is a GTK front end for the X98 PRO. **The protocol is not ours:** it comes from
+[sharkfin](https://github.com/dniminenn/sharkfin) by JR Lanteigne (GPL-3.0-or-later), whose
+[`docs/PROTOCOL.md`](https://github.com/dniminenn/sharkfin/blob/main/docs/PROTOCOL.md) documents the ROYUAN controller
+family in depth, with firmware addresses. Read that document for the full picture. This file lists what this app uses,
+how it uses it, and what is still unconfirmed. **Nothing here has been tested on a real X98 PRO yet.**
+
+Versions up to the git tag `x98-plain-final` were a different app, for the plain X98 (`1a2c:a034`, no screen), built
+from static analysis of the official Windows app. That protocol (`AA 55 CC 33` packets) has nothing in common with
+this one.
+
+## 1. Identifying the keyboard
+
+* USB vendor `3151` (ROYUAN). Cable product IDs: `4015`, `5002`, `5056`. The 2.4 GHz receiver is also `3151:…`.
+* The app opens only hidraw nodes whose report descriptor has a vendor collection (usage page `0xFFFF`, usage 1 or 2)
+  **and** 64 bytes of feature data without a report ID (`hid.has_settings_report`, the same check as sharkfin's).
+* Identify: `0x8F` → `[0x8F, id (u32 LE)…]`. A reply equal to the request with byte 3 = `0xFF` is a refusal. The ID
+  decides everything (sharkfin `devices.json`):
+
+| id | name in the vendor table | family | key layout | knob | screen pictures |
+|---|---|---|---|---|---|
+| 1996 | `yc3121_sg9012_3m_soc` | yc500 | `Common98_SG9012` | volume, fixed | yes (u16 length) |
+| 2934 | `yc3123_sg_sg9012_3m_1k` | gen2 | `Common98_SG9012` | slots 102/108 | yes (u32 length) |
+| 4109 | `ry6602_sg_9012_3m_1k` | gen2 | `Common98_SG9012_V2` (no slot numbers) | slots 102/108 | not evidenced: refused |
+
+  An unknown ID is shown as "not recognised" and nothing is written.
+
+## 2. Transport
+
+* 64-byte feature reports, report ID 0 (hidraw `HIDIOCSFEATURE`/`HIDIOCGFEATURE` with `00` + 64 bytes).
+* At least 12 ms between writes (faster stalls the endpoint).
+* Checksum: `0xFF − (sum & 0xFF)`. Most commands: byte 7 over bytes 0..6. `SET_LEDPARAM` (`0x07`): byte 8 over 0..7.
+  Data and clock fields sit after the checksum.
+* Round trip: send, then read up to 5 times (sleeping 10, 20, 30… ms) until byte 0 echoes the opcode. Bulk reads
+  (key maps, macros) return raw 64-byte pages with no echo.
+* **Receiver relay:** the receiver answers `0xF7` (status: [0] reply ready, [1] keyboard battery %, [3]==0 keyboard
+  online, [5]==1 can send, [6] kind 1/2/3), `0xF6 [10]` (select the keyboard) and `0xFC` (release the reply). An
+  exchange polls `F7` until "can send" (500 ms), selects once, sends, polls `F7` until "reply ready" (1 s), sends `FC`
+  and reads. The battery level only exists there; by cable the app shows "charging".
+* Bluetooth has no configuration channel.
+
+## 3. Commands the app sends
+
+The two families reuse opcodes for different things, so every opcode comes from a per-family table
+(`protocol.FAMILY`), never from a guess.
+
+| what | yc500 (1996) | gen2 (2934, 4109) |
+|---|---|---|
+| profile set/get | `05` / `85` (reply[1]) | `04` / `84` |
+| key map read (8 pages) | `89 [profile, page]` | `8A [profile, FF, page, 0]` |
+| Fn layer read | `90 [profile, page]` | `90 [0, profile, FF, page]` |
+| one key | `13 [profile, slot]` + entry at 8 (Fn: `15`) | `0A [profile, slot, 0, 0, 1, 0]` + entry at 8 (Fn: `10 [0, profile, slot]`) |
+| whole layer | `09`/`10 [profile, F8, 1, page]` + 56 bytes, 9 pages | `0A [profile, FF, page, len, last]` + data, 10 pages |
+| debounce (1..10) | `11 [0, v]` / `91` (value at 2) | `06 [v]` / `86` (value at 1) |
+| sleep times | `12` / `92` (reply at 1) | `11` / `91` (reply at 8) |
+| macro write | `16 [slot, page, 56, last]` | `0B [slot, page, 56, last]` |
+| factory reset | `02` | `01` |
+
+Shared: `07`/`87` lighting, `8B [slot, page]` macro read, `0C` per-key colours, `28` clock, `A5`/`25` screen picture.
+
+**Never sent:** `0xAC` and `0x2C` (flash / display erase), `0x7F`, `0x30`, `0x31` (boot and firmware update). The
+transport refuses them (`protocol.FORBIDDEN`). Factory reset, clock and pictures are sent by cable only.
+
+### 3.1 Lighting — `07`
+
+`[07, mode, speed, brightness, option<<4 | flag, R, G, B, ck8]`.
+* flag 7 = the colour in R, G, B; 8 = rainbow. White goes as `FA FA FA`; anything darker than 8 is raised to 8 (black
+  would turn the light off; "off" is a separate bit).
+* speed 0..4 in the app is inverted on the wire: yc500 sends `5 − s`, gen2 `4 − s`. Brightness 0..4.
+* Effects: 1 static, 2 breathing, 3 spectrum (no colour), 4 wave (right/left/down/up), 5 ripple, 6 star dots, 7 flow
+  (zigzag/spiral), 8 key trail, 9 layers, 10 sine, 11 spring (outward/inward), 12 neon (right/left), 13 custom,
+  14 radiant, 15 loop (CCW/CW), 16 colour grid, 17 snowfall, 18 meteor, 19 silent snow.
+* Reading back (`87`): a nibble 0..6 means one of the preset colours (red, orange, yellow, green, cyan, blue, magenta).
+
+### 3.2 Per-key colours — `0C`, then mode 13
+
+* yc500: `[0C, 0, 0x80, 0x01, page, 0]` + 56 bytes, 7 pages, 384 bytes (128 slots × RGB).
+* gen2: `[0C, 0, FF, page, len, last]` + data, 7 pages, 378 bytes (126 slots).
+* Then `07` with mode 13 and RGB `(0, 200, 200)`. This goes to flash: 100 ms between pages, 2 s settle, 10 s between
+  uploads. Reading them back is not reliable, so the app keeps the colours on the computer, per on-board profile.
+
+### 3.3 Keys
+
+* 128 slots × 4 bytes per layer, slot = column × 6 + row. The slot of each key and its factory entry come from
+  sharkfin's `Common98_SG9012` layout (in `x98/layout.py`, next to its rectangle on the picture).
+* Entries (`keycodes.to_entry` / `from_entry`):
+  * `[0, mod, usage, mod2]` key or shortcut (modifiers as usages `E0..E3`);
+  * `[3, 0, lo, hi]` consumer usage (Vol+ `E9`, Vol− `EA`, mute `E2`, play `CD`…);
+  * `[1, 0, b, c]` mouse (`F0..F4` buttons, `F5` wheel, `F6`/`F7` moves);
+  * `[9, mode, macro, 0]` macro (0 repeat, 1 toggle, 2 hold);
+  * `[10, id, 0, 0]` keyboard function (1 Fn, 3 Win lock, 9 light on/off, 8 battery…);
+  * all zero: dead key on the normal layer, "same as normal" on the Fn layer.
+* Writing: the app compares with what it read and writes only changed slots, one by one (400 ms apart), then reads the
+  layer back. If a slot did not land (some yc500 firmware lacks single writes), or more than 10 slots changed, it
+  sends the whole layer instead. Through the receiver, single writes only reach the active profile, which is the only
+  one the app edits.
+* 4109 (`V2` layout) has no slot numbers. Like sharkfin, the app finds each key by its factory entry in the key map it
+  reads, and stores what it found (setting `slot_cache`), because the wiring never changes.
+
+### 3.4 Macros
+
+50 slots × 256 bytes: u16 LE repeat count, then events: `[usage, pressed<<7 | delay]` when the delay is 1..127 ms,
+otherwise `[usage, pressed?0x80:0, delay u16 LE]`; four zero bytes end it. Written page by page (56 bytes), up to the
+last non-empty page. On connect the app reads every macro a key uses and puts it in its list (names stay local).
+
+### 3.5 Screen
+
+* Clock: `28` with year (big-endian) at bytes 8–9, then month, day, hour, minute, second.
+* Picture (cable only, 1996 and 2934): 240 × 135, RGB565 big-endian, **column by column**. Announce
+  `[A5, slot, 1 frame, 0, len lo, len hi, 0, ck]` with the box (0, 0, w, h) low bytes at 8..11, high bytes at 12..15,
+  length bytes 2–3 at 16–17; poll it until reply[1] == 1 (10 × 100 ms); then pages `[25, slot, 1, 0, page lo, page hi,
+  len, ck]` + 56 bytes, 5 ms apart (1158 pages); then 2 s to settle. Still pictures only.
+
+### 3.6 Settings
+
+Debounce 1..10. Sleep: four u16 LE seconds (sleep BT, sleep 2.4G, deep BT, deep 2.4G), written at bytes 8..15; the app
+sets BT and 2.4G to the same values. Game mode is the Win key's slot set to zero.
+
+## 4. How the app works
+
+* `x98/device.py` — a worker thread. Finds the keyboard (cable before receiver), identifies it, reads the active
+  profile (lighting, both key layers, debounce, sleep, used macros) and hands it to the UI (`on_sync`). It polls every
+  5 s: battery and "asleep" through the receiver, and the active profile, so Fn+1/2/3 on the keyboard makes the app
+  read again. Writes are paced like sharkfin (`KEY_GAP` 0.4 s, `LIGHT_GAP`/`SETTING_GAP` 1 s, flash 0.1 s / 2 s / 10 s).
+* `x98/ui.py` — the window. Controls are locked unless the state is "connected". What the keyboard holds is kept as a
+  snapshot; edits are compared with it and the differences are written 450 ms after the last change.
+* `x98/protocol.py` — packet builders and parsers, no I/O. `x98/hid.py` — hidraw discovery and feature reports.
+* `x98/layout.py` — keys (HID usage, label, slot, rectangle on `keyboard.png`, locked), factory entries, knob slots,
+  screen/LED/knob positions on the picture, effect list, revisions.
+* `x98/keyboard_widget.py` — draws the picture, the selection, marks, the indicator LEDs, the live screen and the
+  lighting preview. `x98/effects.py` — the preview animations.
+* `x98/keycodes.py` — the function catalogue and the entry conversion. `x98/model.py` — the data the UI edits.
+* `x98/profiles.py`, `x98/i18n.py` + `x98/lang_en.py` (source strings are Portuguese; every `tr()` string needs an
+  English entry).
+
+## 5. Testing without a keyboard
+
+The worker was run against a simulated keyboard that answers the commands above the way sharkfin describes the
+firmware (both families, plus a simulated receiver), and the window was driven against it:
+* sync reads back profile, lighting, layers, Fn layer, macros, debounce and sleep;
+* single-slot writes, the whole-layer fallback, Fn writes, macros, lighting and settings land and read back the same;
+* profile switching re-reads; the receiver path reports battery and "asleep"; factory reset is refused over the air;
+* no forbidden opcode is ever sent; with no keyboard every control is locked.
+
+This proves the app follows the documented protocol, not that the documentation matches every X98 PRO.
+
+## 6. Checklist on a real X98 PRO
+
+1. `lsusb | grep -i 3151` and menu ⋮ → Save diagnostics: which hidraw nodes have the settings collection.
+2. Connect by cable: the device ID at the top right; the clock on the keyboard's screen should be set.
+3. The app should show the keyboard's current effect, colour, brightness and speed. Change them and watch.
+4. Remap one key, then a Fn-layer key; Fn+1/2/3 on the keyboard should switch the app's profile buttons.
+5. Custom mode: paint a few keys (wait for the 10 s pacing).
+6. A macro on a key; game mode; debounce; sleep.
+7. Receiver: the battery percentage; let it sleep and wake it.
+8. Screen page (1996/2934, cable): send a picture to slot 1.
+9. Factory reset (cable).
+
+## 7. Credits
+
+* Protocol, device table, layouts and timing: [sharkfin](https://github.com/dniminenn/sharkfin), © JR Lanteigne,
+  GPL-3.0-or-later.
+* Keyboard picture: AI-generated render made from a product photo.

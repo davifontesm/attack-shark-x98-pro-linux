@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Attack Shark X98 PRO
+GenericName=Keyboard configurator
+GenericName[pt_BR]=Configurador do teclado
+Comment=Configure lighting, key functions, macros, screen and knob of the Attack Shark X98 PRO
+Comment[pt_BR]=Configura luz, funções das teclas, macros, tela e botão giratório do Attack Shark X98 PRO
+Exec=attack-shark-x98
+Icon=io.github.attacksharkx98
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=keyboard;teclado;attack shark;x98;x98 pro;rgb;
+StartupWMClass=io.github.attacksharkx98

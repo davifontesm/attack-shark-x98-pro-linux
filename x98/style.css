@@ -1,0 +1,85 @@
+/* ===== Attack Shark X98 — tema escuro com acento laranja ===== */
+window.x98 { background: #0c0d10; }
+
+/* painel esquerdo */
+.x98-side {
+    background:
+        radial-gradient(circle at 50% 80%, alpha(#ff6a1a, .10), transparent 60%),
+        linear-gradient(180deg, #16171c, #08080b);
+    border-right: 1px solid alpha(white, .06);
+}
+.x98-accent { background: linear-gradient(180deg, #ff8a3d, #ff4d00); border-radius: 3px; }
+.x98-brand { font-weight: 700; font-size: 0.78em; letter-spacing: 4px; color: alpha(white, .72); }
+.x98-model { font-weight: 900; font-size: 2.3em; letter-spacing: 3px; color: #ff6a1a; margin-top: -4px; }
+.x98-sub { color: alpha(white, .50); font-size: 0.85em; }
+
+/* pílulas de estado */
+.pill { border-radius: 999px; padding: 4px 13px; font-weight: 600; font-size: 0.82em; }
+.pill.ok   { background: alpha(#2ecc71, .14); color: #5be38f; border: 1px solid alpha(#2ecc71, .30); }
+.pill.warn { background: alpha(#f5a623, .14); color: #ffc15a; border: 1px solid alpha(#f5a623, .30); }
+.pill.bad  { background: alpha(#e74c3c, .14); color: #ff7b6b; border: 1px solid alpha(#e74c3c, .30); }
+
+/* bateria */
+.x98-bat-pct { font-weight: 800; font-size: 1.7em; font-feature-settings: "tnum"; }
+.x98-bat-pct.ok { color: #5be38f; }
+.x98-bat-pct.warn { color: #ffc15a; }
+.x98-bat-pct.bad { color: #ff7b6b; }
+levelbar.x98-bat trough { min-height: 8px; border-radius: 4px; background: alpha(white, .08); border: none; padding: 0; }
+levelbar.x98-bat block { min-height: 8px; border-radius: 4px; border: none; }
+levelbar.x98-bat block.empty { background: transparent; }
+levelbar.x98-bat.ok block.filled { background: linear-gradient(90deg, #1fa85a, #5be38f); }
+levelbar.x98-bat.warn block.filled { background: linear-gradient(90deg, #d68a00, #ffc15a); }
+levelbar.x98-bat.bad block.filled { background: linear-gradient(90deg, #c0392b, #ff7b6b); }
+
+/* abas */
+.x98-tabs { background: alpha(white, .04); border-radius: 12px; padding: 3px; }
+.x98-tab { background: transparent; border: none; box-shadow: none; border-radius: 9px; padding: 6px 14px; color: alpha(white, .62); font-weight: 600; }
+.x98-tab:hover { background: alpha(white, .06); color: white; }
+.x98-tab:checked { background: alpha(#ff6a1a, .20); color: #ff9a5c; }
+headerbar.flat { background: transparent; box-shadow: none; }
+
+/* cartões e grupos */
+preferencesgroup > box > box > label.heading, preferencesgroup label.heading { color: #ff8a4a; font-weight: 800; font-size: 0.8em; letter-spacing: 2px; }
+list.boxed-list, .boxed-list {
+    background: #15161b; border: 1px solid alpha(white, .07); border-radius: 14px;
+    box-shadow: 0 6px 18px -8px alpha(black, .7);
+}
+list.boxed-list > row { background: transparent; }
+list.boxed-list > row:hover { background: alpha(white, .025); }
+row.combo, row.spin, row.switch { min-height: 54px; }
+.card-note { background: alpha(#ff6a1a, .07); border: 1px solid alpha(#ff6a1a, .22); border-radius: 12px; padding: 11px 15px; color: alpha(white, .82); }
+
+/* controles */
+.dpi-val { font-weight: 700; font-feature-settings: "tnum"; min-width: 64px; }
+.dpi-active { color: #ff6a1a; }
+scale trough { min-height: 6px; border-radius: 3px; background: alpha(white, .10); }
+scale trough highlight { background: linear-gradient(90deg, #ff9a4d, #ff5a10); border-radius: 3px; }
+scale slider { background: #fff; min-width: 18px; min-height: 18px; box-shadow: 0 2px 6px alpha(black, .6); }
+button.suggested-action { background: linear-gradient(180deg, #ff7a2c, #f05a00); color: white; font-weight: 700; border: none; }
+button.suggested-action:hover { filter: brightness(1.1); }
+switch:checked { background: #ff6a1a; }
+
+.x98-card { background: #15161b; border: 1px solid alpha(white, .07); border-radius: 14px; padding: 16px 18px; box-shadow: 0 6px 18px -8px alpha(black, .7); }
+.x98-bat-pct.big { font-size: 2.6em; min-width: 110px; }
+
+/* cabeçalho superior (o teclado é largo, então a marca fica em cima, não numa coluna) */
+.x98-top {
+    background:
+        radial-gradient(ellipse at 20% 0%, alpha(#ff6a1a, .12), transparent 55%),
+        linear-gradient(180deg, #16171c, #0c0d10);
+    border-bottom: 1px solid alpha(white, .06);
+}
+.x98-kbd { background: #101115; border: 1px solid alpha(white, .06); border-radius: 18px; padding: 10px; }
+.x98-mode { border-radius: 12px; padding: 10px 6px; min-width: 104px; background: #15161b; border: 1px solid alpha(white, .07); font-weight: 600; }
+.x98-mode:hover { background: #1c1d23; }
+.x98-mode:checked { background: alpha(#ff6a1a, .18); border-color: alpha(#ff6a1a, .55); color: #ffb07a; }
+.x98-swatch { min-width: 26px; min-height: 26px; border-radius: 8px; padding: 0; border: 1px solid alpha(white, .15); }
+.x98-keyinfo { font-weight: 800; font-size: 1.25em; }
+.x98-layer { border-radius: 10px; padding: 4px 12px; }
+.x98-warn { background: alpha(#f5a623, .08); border: 1px solid alpha(#f5a623, .30); border-radius: 12px; padding: 11px 15px; color: alpha(white, .86); }
+
+.x98-thumb {
+  background: #050506;
+  border-radius: 4px;
+  border: 1px solid alpha(white, 0.12);
+}

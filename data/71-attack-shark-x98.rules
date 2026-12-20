@@ -1,0 +1,4 @@
+# Attack Shark X98 PRO: let the logged-in user (uaccess) open the keyboard's and its 2.4G receiver's hidraw nodes.
+# Vendor ID 3151 is ROYUAN, the controller maker (cable PIDs 4015, 5002, 5056; the receiver's PID varies), as in
+# sharkfin's packaging/70-sharkfin.rules. The app itself only talks to the 64-byte settings collection.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3151", MODE="0660", TAG+="uaccess"
